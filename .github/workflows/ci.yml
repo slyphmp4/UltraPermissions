@@ -45,7 +45,11 @@ jobs:
       - name: Verify the public release updater against a disposable plugin folder
         if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         shell: bash
-        run: bash ./gradlew --no-daemon verifyLiveReleaseUpdater --offline --console=plain
+        run: |
+          # Only gh receives the read-only token. Never expose it to Gradle, plugin code or download redirects.
+          export UPDATER_PROBE_METADATA="$RUNNER_TEMP/ultrapermissions-latest.json"
+          GH_TOKEN="${{ github.token }}" gh api repos/slyphmp4/UltraPermissions/releases/latest > "$UPDATER_PROBE_METADATA"
+          bash ./gradlew --no-daemon verifyLiveReleaseUpdater --offline --console=plain
       - name: Validate EN, RU and UK release notes before tagging
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
