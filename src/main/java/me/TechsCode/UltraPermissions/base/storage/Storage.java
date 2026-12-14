@@ -184,6 +184,11 @@ public abstract class Storage<STORABLE extends Storable> {
 
          @Override
          public void onFailure(Exception failure) {
+            // The object has already changed in memory. Cached grants must reflect revocations
+            // even while the last durable state is kept for a later retry.
+            if (Storage.this.plugin instanceof me.TechsCode.UltraPermissions.StorageController controller) {
+               controller.onDataModification();
+            }
             Storage.this.plugin.log("Could not persist '" + var1.getKey() + "' of '" + Storage.this.storable.getName() + "': " + failure.getMessage());
             Storage.this.plugin.log("Changes remain in memory but are NOT saved. Fix storage and retry; do not restart until backed up.");
          }

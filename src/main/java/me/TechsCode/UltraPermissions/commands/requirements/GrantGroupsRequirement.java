@@ -4,6 +4,8 @@ import java.util.List;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.command.Requirement;
 import me.TechsCode.UltraPermissions.base.command.requirements.PermissionRequirement;
+import me.TechsCode.UltraPermissions.base.networking.NServer;
+import me.TechsCode.UltraPermissions.storage.collection.GroupList;
 import me.TechsCode.UltraPermissions.storage.objects.User;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -20,9 +22,15 @@ public class GrantGroupsRequirement implements Requirement {
    public boolean isMatching(CommandSender var1, Player var2, List<String> var3) {
       return var2 == null
          || this.plugin.getUsers().uuid(var2.getUniqueId())
-            .map(user -> user.isSuperadmin() || user.getGroups().stream()
-               .anyMatch(group -> group.isPresent() && !group.get().get().getGrantGroups().isEmpty()))
+            .map(user -> user.isSuperadmin() || activeGroups(this.plugin, user, var2).stream()
+               .anyMatch(group -> !group.getGrantGroups().isEmpty()))
             .orElse(false);
+   }
+
+   public static GroupList activeGroups(UltraPermissions plugin, User user, Player player) {
+      var world = player.getWorld();
+      return user.getActiveGroups().servers(true, plugin.getThisServer().map(NServer::getName).orElse(null))
+         .worlds(true, world == null ? null : world.getName());
    }
 
    @Override

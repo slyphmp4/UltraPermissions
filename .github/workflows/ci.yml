@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           printf '%s  %s\n' 'ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0' 'gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-          grep -Fx 'distributionSha256Sum=7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24' gradle/wrapper/gradle-wrapper.properties
+          grep -Fx 'distributionSha256Sum=a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff' gradle/wrapper/gradle-wrapper.properties
       - name: Build and verify components and security
         shell: bash
         run: bash ./gradlew --no-daemon clean build --offline --no-build-cache --console=plain
@@ -42,6 +42,14 @@ jobs:
           version=$(sed -n "s/^version = '\\([^']*\\)'/\\1/p" build.gradle)
           python3 -m py_compile tools/verify_paper.py tools/verify_runtime_reports.py
           python3 tools/check_localizations.py --jar "build/libs/UltraPermissions.jar"
+      - name: Verify the public release updater against a disposable plugin folder
+        if: matrix.os == 'ubuntu-24.04' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: bash
+        run: |
+          # Only gh receives the read-only token. Never expose it to Gradle, plugin code or download redirects.
+          export UPDATER_PROBE_METADATA="$RUNNER_TEMP/ultrapermissions-latest.json"
+          GH_TOKEN="${{ github.token }}" gh api repos/slyphmp4/UltraPermissions/releases/latest > "$UPDATER_PROBE_METADATA"
+          bash ./gradlew --no-daemon verifyLiveReleaseUpdater --offline --console=plain
       - name: Validate EN, RU and UK release notes before tagging
         if: matrix.os == 'ubuntu-24.04'
         shell: bash
@@ -61,7 +69,8 @@ jobs:
           backup=$(mktemp)
           cp config/dependencies.sha256 "$backup"
           trap 'cp "$backup" config/dependencies.sha256; rm -f "$backup"' EXIT
-          sed -i '1s/^[0-9a-f]/0/' config/dependencies.sha256
+          # Always change the digest, including when it starts with zero.
+          sed -i '1{ s/^0/1/; t; s/^[1-9a-f]/0/; }' config/dependencies.sha256
           if bash ./gradlew --no-daemon verifyBuildInputs --offline --no-build-cache --console=plain > build/tamper-check.log 2>&1; then
             echo 'ERROR: altered dependency manifest was accepted'
             exit 1
@@ -116,10 +125,12 @@ jobs:
       fail-fast: false
       matrix:
         platform: [Paper]
-        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3']
+        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3', '26.4']
         include:
           - platform: Folia
             version: '26.3'
+          - platform: Cardboard
+            version: '26.4'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -158,7 +169,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        paper: ['26.2', '26.3']
+        paper: ['26.2', '26.3', '26.4']
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -193,7 +204,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   compatibility-report:
-    name: Verify one JAR across the complete Paper and Folia matrix
+    name: Verify one JAR across the complete Paper, Folia and Cardboard matrix
     needs: [build, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

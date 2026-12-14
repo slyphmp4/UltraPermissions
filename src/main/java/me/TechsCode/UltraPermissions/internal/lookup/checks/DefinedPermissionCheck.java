@@ -19,6 +19,7 @@ public abstract class DefinedPermissionCheck implements LookupCheck {
       boolean var4 = false;
 
       for (Permission var6 : this.definedPermissions) {
+         if (var6.isExpired()) continue;
          for (String var8 : var6.asNode().getSelfAndContainedPermissions()) {
             if (var8.equalsIgnoreCase(var1)) {
                if (var6.isPositive()) {

@@ -13,6 +13,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.server.PluginEnableEvent;
+import org.bukkit.event.server.PluginDisableEvent;
+import me.TechsCode.UltraPermissions.utility.ChildrenResolver;
 import org.bukkit.plugin.Plugin;
 
 public class PluginHookManager implements Listener {
@@ -52,7 +54,13 @@ public class PluginHookManager implements Listener {
 
    @EventHandler(priority = EventPriority.LOWEST)
    public void onLoad(PluginEnableEvent var1) {
+      ChildrenResolver.clearCache();
       this.tryHook(true, var1.getPlugin().getName());
+   }
+
+   @EventHandler(priority = EventPriority.MONITOR)
+   public void onUnload(PluginDisableEvent event) {
+      ChildrenResolver.clearCache();
    }
 
    public String replacePlaceholders(Player var1, String var2) {
@@ -68,6 +76,9 @@ public class PluginHookManager implements Listener {
    }
 
    public void clearCaches() {
+      if (this.placeholderAPIHook != null) {
+         this.placeholderAPIHook.clearCache();
+      }
       if (this.vaultHook != null) {
          this.vaultHook.clearCache();
       }

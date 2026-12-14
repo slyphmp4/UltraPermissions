@@ -5,13 +5,13 @@
 <p align="center">
 <a href="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml"><img src="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml/badge.svg" alt="Build and verify"></a>
 <a href="https://github.com/slyphmp4/UltraPermissions/releases"><img src="https://img.shields.io/github/v/release/slyphmp4/UltraPermissions" alt="Release"></a>
-<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.3-268c84" alt="Minecraft target through 26.3">
+<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.4-268c84" alt="Minecraft target through 26.4">
 <img src="https://img.shields.io/badge/build-JDK%2021-268c84" alt="JDK 21">
 </p>
 
 # UltraPermissions
 
-Manage Minecraft permissions, groups and ranks through commands and the original TechsCode graphical editor. **5.6.20** adds Folia 26.3 compatibility to the existing Paper targets. See the [release notes](docs/releases/5.6.20.md).
+Manage Minecraft permissions, groups and ranks through commands and the original TechsCode graphical editor. **5.6.21** fixes permission expiry, delegation and persistence and updates the bundled libraries. See the [release notes](docs/releases/5.6.21.md).
 
 A configured but unavailable permissions store now stops server/proxy startup with recovery instructions instead of loading old local rights. Independent chat update notices and verified GitHub downloads remain available.
 
@@ -38,7 +38,7 @@ These are application-security and reliability fixes; no claim of absolute safet
 3. To start administration, run **from the console** `upc AddSuperAdmin YourName` after that player has joined and has a registered user record, then open `/uperms`.
 4. For a network or MySQL, follow the [configuration guide](docs/CONFIGURATION.md). Every node must use this security version.
 
-**Minecraft Java Edition: compatibility through 26.3.** One plugin JAR is checked on Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, Folia 26.3 with Java 17, 21 or 25 as appropriate. Earlier server versions and proxy support are described in the [compatibility matrix](docs/COMPATIBILITY.md). Application classes target Java 17; builds use JDK 21. This source tree targets version 5.6.20; check GitHub Releases for the latest published stable version.
+**Minecraft Java Edition: compatibility through 26.4.** One plugin JAR is checked on Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 (ALPHA), Cardboard 26.4.0, Folia 26.3 with Java 17, 21 or 25 as appropriate. Earlier server versions and proxy support are described in the [compatibility matrix](docs/COMPATIBILITY.md). Application classes target Java 17; builds use JDK 21. This source tree targets version 5.6.21; check GitHub Releases for the latest published stable version.
 
 ## Commands and permissions
 
@@ -63,13 +63,13 @@ Linux/macOS:
 bash ./gradlew clean build --offline
 ```
 
-On its first run, the Wrapper downloads Gradle 8.14.6 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
+On its first run, the Wrapper downloads Gradle 8.14.9 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
 
 ## CI and component verification
 
 GitHub Actions performs clean builds on **Ubuntu and Windows / JDK 21**. `verifyComponents` checks dependency hashes, JAR contents, exclusion of server APIs and test classes from the plugin, resources, version metadata, the Java target and **7085 API contracts**. `verifySecurityFixes` checks forged/replayed messages, SQL parameter binding, pool failure, GUI sessions, item codecs, TLS policy and administrative command branches. Network connections and OS process execution are blocked in the test JVM.
 
-A separate gate tests the same JAR on six pinned Paper versions and **Folia 26.3** in Docker. Two loopback clients exercise menu navigation, chat input and permissions from distinct Folia regions. The runtime containers have no external network access. See the [compatibility matrix](docs/COMPATIBILITY.md). A `v<version>` tag triggers release CI, which attaches the verified JAR, sources, complete project and SHA-256 checksums after the checks pass.
+One JAR runs on seven pinned Paper versions, **Folia 26.3** and **Cardboard 26.4.0** in Docker. Two loopback clients exercise menus, chat input and permissions on both 26.4 targets and in separate Folia regions. The runtime containers have no external network access. See the [compatibility matrix](docs/COMPATIBILITY.md). A `v<version>` tag triggers release CI, which attaches the verified JAR, sources, complete project and SHA-256 checksums after the checks pass.
 
 ## Credits and licenses
 

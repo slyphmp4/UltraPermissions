@@ -25,11 +25,13 @@ import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerLoginEvent.Result;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.plugin.Plugin;
 
 public class PluginEvents implements Listener {
    private final UltraPermissions plugin;
    private final PermissionLogger permissionLogger;
+   private boolean earlyLoginRegistered;
    private final Map<Player, ModifiedPermissible> permissibleHashMap;
 
    public PluginEvents(UltraPermissions var1, PermissionLogger var2) {
@@ -39,6 +41,11 @@ public class PluginEvents implements Listener {
       this.permissibleHashMap = new ConcurrentHashMap<>();
       Bukkit.getOnlinePlayers().forEach(player -> var1.runForIfNeeded(player, () -> this.login(player)));
       Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
+      // A PlayerLoginEvent listener forces modern Paper to construct a partial Player
+      // before validation and disables connection reconfiguration for the entire server.
+      if (!supportsReconfiguration() || PlayerLoginEvent.getHandlerList().getRegisteredListeners().length != 0) {
+         this.registerEarlyLogin();
+      }
       // Initial check also runs without any admin online; never block startup on HTTP.
       this.plugin.getScheduler().runTaskLater(() -> Updater.checkForUpdates(this.plugin), 40L);
    }
@@ -70,7 +77,30 @@ public class PluginEvents implements Listener {
       return this.permissibleHashMap.values();
    }
 
-   @EventHandler(priority = EventPriority.LOW)
+   private static boolean supportsReconfiguration() {
+      try {
+         Class.forName("io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent",
+            false, Bukkit.getServer().getClass().getClassLoader());
+         return true;
+      } catch (ClassNotFoundException | LinkageError unavailable) {
+         return false;
+      }
+   }
+
+   @EventHandler
+   public void onPluginEnable(PluginEnableEvent event) {
+      // Retain early checks if another plugin explicitly relies on the legacy event.
+      if (!this.earlyLoginRegistered && PlayerLoginEvent.getHandlerList().getRegisteredListeners().length != 0) {
+         this.registerEarlyLogin();
+      }
+   }
+
+   private void registerEarlyLogin() {
+      Bukkit.getPluginManager().registerEvent(PlayerLoginEvent.class, this, EventPriority.LOW,
+         (listener, event) -> this.login((PlayerLoginEvent)event), (Plugin)this.plugin.getBootstrap());
+      this.earlyLoginRegistered = true;
+   }
+
    public void login(PlayerLoginEvent var1) {
       if (var1.getResult() == Result.ALLOWED) {
          // Existing users retain early permission checks without retaining an unjoined Player

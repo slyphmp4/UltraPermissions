@@ -1,6 +1,9 @@
 package me.TechsCode.UltraPermissions.storage.collection;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -72,21 +75,26 @@ public class GroupList extends ArrayList<Group> {
    }
 
    public GroupList getWithRecursiveInherits() {
-      GroupList var1 = new GroupList(this);
-
-      for (Group var3 : this) {
-         this.collectGroups(var1, var3);
-      }
-
-      return var1;
-   }
-
-   private void collectGroups(List<Group> var1, Group var2) {
-      for (Group var4 : var2.getActiveInheritedGroups()) {
-         if (!var1.contains(var4)) {
-            var1.add(var4);
-            this.collectGroups(var1, var4);
+      GroupList result = new GroupList(this);
+      if (isEmpty()) return result;
+      // Preserve the original depth-first order without consuming the thread stack.
+      HashSet<Group> seen = new HashSet<>(this);
+      ArrayDeque<Iterator<Group>> pending = new ArrayDeque<>();
+      for (Group root : this) {
+         pending.push(root.getActiveInheritedGroups().iterator());
+         while (!pending.isEmpty()) {
+            Iterator<Group> iterator = pending.peek();
+            if (!iterator.hasNext()) {
+               pending.pop();
+               continue;
+            }
+            Group next = iterator.next();
+            if (seen.add(next)) {
+               result.add(next);
+               pending.push(next.getActiveInheritedGroups().iterator());
+            }
          }
       }
+      return result;
    }
 }

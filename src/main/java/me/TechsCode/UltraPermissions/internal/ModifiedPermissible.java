@@ -91,21 +91,10 @@ public class ModifiedPermissible extends PermissibleBase implements Listener {
          }
       };
       LookupOutcome var3 = this.plugin.readRegionalModel(var2::perform);
-      // Keep the existing plugin-filter decision, but record each check at most once.
-      // This path runs for every hasPermission() invocation.
-      var toggledPlugins = this.plugin.getToggledPluginsRegistry();
-      boolean shouldLog = toggledPlugins.isEmpty();
-      if (!shouldLog) {
-         for (String excluded : toggledPlugins) {
-            if (!var1.contains(excluded)) {
-               shouldLog = true;
-               break;
-            }
-         }
+      for (String excluded : this.plugin.getToggledPluginsRegistry()) {
+         if (PermissionLogger.matchesFilter(var1, excluded)) return var3.getResult();
       }
-      if (shouldLog) {
-         this.permissionLogger.log(this.p, var1, var3.getResult(), var3.getSource());
-      }
+      this.permissionLogger.log(this.p, var1, var3.getResult(), var3.getSource());
       return var3.getResult();
    }
 

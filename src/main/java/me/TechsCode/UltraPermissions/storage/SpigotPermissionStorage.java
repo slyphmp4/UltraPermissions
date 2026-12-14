@@ -46,11 +46,6 @@ public class SpigotPermissionStorage extends PermissionStorage {
          var7.call(this.plugin, var7);
       }
 
-      if (!var3.equals(var4)) {
-         PermissionServerChangeEvent var9 = new PermissionServerChangeEvent(var2, var1.getServer(), var2.getServer());
-         var9.call(this.plugin, var9);
-      }
-
       if (var1.isPositive() != var2.isPositive()) {
          PermissionPolarityChangeEvent var10 = new PermissionPolarityChangeEvent(var2, var1.isPositive(), var2.isPositive());
          var10.call(this.plugin, var10);

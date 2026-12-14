@@ -27,6 +27,7 @@ import me.TechsCode.UltraPermissions.base.reflection.utility.ReflectionUtil;
 import me.TechsCode.UltraPermissions.base.reflection.utility.MinecraftRelease;
 import me.TechsCode.UltraPermissions.base.security.SafeItems;
 import me.TechsCode.UltraPermissions.internal.ModifiedPermissible;
+import me.TechsCode.UltraPermissions.dependencies.nbt.utils.MinecraftVersion;
 import me.TechsCode.UltraPermissions.storage.objects.Group;
 import me.TechsCode.UltraPermissions.storage.objects.User;
 import org.bukkit.Bukkit;
@@ -48,6 +49,8 @@ public final class RuntimeProbe extends JavaPlugin {
     private final AtomicInteger assertions = new AtomicInteger();
     private boolean failed;
     private boolean distinctPlayerRegions;
+    private boolean connectedPlayersVerified;
+    private boolean connectedProbe;
 
     @Override public void onEnable() {
         if (Boolean.getBoolean("ultrapermissions.performanceProbe")) {
@@ -56,13 +59,14 @@ public final class RuntimeProbe extends JavaPlugin {
         }
         permissions = (UltraPermissions) TechPlugin.getInstance();
         if (permissions == null) throw new IllegalStateException("UltraPermissions did not initialize");
+        connectedProbe = permissions.isFolia() || Boolean.getBoolean("ultrapermissions.connectedProbe");
         boolean secondBoot = Files.exists(getDataFolder().toPath().resolve("phase-one.marker"));
         permissions.getScheduler().runTaskLater(() -> run(() -> {
             check(permissions.getPluginEvents() != null, "plugin initialized on the real server");
             check(Bukkit.getPluginManager().isPluginEnabled("UltraPermissions"), "plugin enabled on real server");
             if (secondBoot) {
                 verifyPersistenceAfterRestart();
-                if (permissions.isFolia()) verifyFoliaPlayerPersistence();
+                if (connectedProbe) verifyConnectedPlayerPersistence();
                 verifyLanguages();
                 check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc ListGroups"),
                     "console command works after plugin reload on a fresh JVM");
@@ -70,6 +74,22 @@ public final class RuntimeProbe extends JavaPlugin {
             } else {
                 corruptYamlRecovery();
                 var release = MinecraftRelease.parse(Bukkit.getBukkitVersion());
+                boolean modernLogin;
+                try {
+                    Class.forName("io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent",
+                        false, Bukkit.getServer().getClass().getClassLoader());
+                    modernLogin = true;
+                } catch (ClassNotFoundException legacy) {
+                    modernLogin = false;
+                }
+                var listeners = org.bukkit.event.player.PlayerLoginEvent.getHandlerList().getRegisteredListeners();
+                boolean earlyLogin = java.util.Arrays.stream(listeners)
+                    .anyMatch(listener -> listener.getPlugin() == permissions.getBootstrap());
+                check(earlyLogin == !modernLogin, "the permission plugin uses the appropriate login lifecycle");
+                if (Bukkit.getBukkitVersion().startsWith("26.4")) {
+                    check(MinecraftVersion.getVersion() == MinecraftVersion.MC26_4,
+                        "the bundled NBT API recognizes the 26.4 server");
+                }
                 check(XMaterial.getVersion() == release.feature(), "material mapping matches the actual server release");
                 check(ReflectionUtil.MINOR_VERSION == release.feature() && ReflectionUtil.PATCH_VERSION == release.patch(),
                     "reflection mapping matches the release without interpreting a Paper build as a patch");
@@ -92,8 +112,7 @@ public final class RuntimeProbe extends JavaPlugin {
                     "actual inventory preserves the icon, text, lore and a flag for a present component");
                 item = new CustomItem(runtimeItem, false);
                 var decoded = SafeItems.decode(SafeItems.encode(item.get()));
-                check(decoded.isSimilar(item.get()), "real item metadata codec; expected=" + item.get().serialize()
-                    + "; actual=" + decoded.serialize());
+                check(decoded.isSimilar(item.get()), "real item metadata codec preserves the complete item");
                 check(CustomItem.deserialize(item.serialize()).get().isSimilar(item.get()), "GUI item codec");
                 check(inventory.getSize() == 27, "inventory creation");
                 verifyStablePlayerHeads();
@@ -110,9 +129,10 @@ public final class RuntimeProbe extends JavaPlugin {
                 check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc ListGroups"), "console command dispatch");
                 playerPermissions();
                 rankPathIsolation();
+                commandValidation(user, group);
                 verifyLanguages();
-                if (permissions.isFolia()) {
-                    waitForFoliaPlayers(System.nanoTime() + TimeUnit.SECONDS.toNanos(90));
+                if (connectedProbe) {
+                    waitForPlayers(System.nanoTime() + TimeUnit.SECONDS.toNanos(90));
                     return;
                 }
                 finishFirstBoot();
@@ -121,13 +141,13 @@ public final class RuntimeProbe extends JavaPlugin {
         }), 80L);
     }
 
-    private void waitForFoliaPlayers(long deadline) throws Exception {
+    private void waitForPlayers(long deadline) throws Exception {
         Player first = Bukkit.getPlayerExact(OfflineProbeClient.FIRST_PLAYER);
         Player second = Bukkit.getPlayerExact(OfflineProbeClient.SECOND_PLAYER);
         if (first == null || second == null || permissions.getUsers().uuid(first.getUniqueId()).isEmpty()
                 || permissions.getUsers().uuid(second.getUniqueId()).isEmpty()) {
             if (System.nanoTime() >= deadline) throw new AssertionError("Both loopback clients did not join in time");
-            permissions.getScheduler().runTaskLater(() -> run(() -> waitForFoliaPlayers(deadline)), 10L);
+            permissions.getScheduler().runTaskLater(() -> run(() -> waitForPlayers(deadline)), 10L);
             return;
         }
         check(permissions.getUsers().uuid(first.getUniqueId()).isPresent()
@@ -138,48 +158,53 @@ public final class RuntimeProbe extends JavaPlugin {
         CompletableFuture<Void> asynchronous = new CompletableFuture<>();
         permissions.getScheduler().runAsync(() -> {
             try {
-                check(!Bukkit.isPrimaryThread(), "background work runs on Folia's asynchronous scheduler");
+                check(!Bukkit.isPrimaryThread(), "background work runs on the asynchronous scheduler");
                 asynchronous.complete(null);
             } catch (Throwable failure) {
                 asynchronous.completeExceptionally(failure);
             }
         });
 
-        onPlayer(second, 1L, () -> {
-            var location = new Location(second.getWorld(), 2048.5, second.getLocation().getY(), 2048.5);
-            return Entity.class.getMethod("teleportAsync", Location.class).invoke(second, location);
-        }).thenCompose(teleport -> (CompletableFuture<?>) teleport).thenCompose(success -> {
-            check(Boolean.TRUE.equals(success), "second client teleported to an independent region");
-            return CompletableFuture.allOf(verifyFoliaViewer(first, second), verifyFoliaViewer(second, first), asynchronous);
-        }).thenCompose(ignored -> CompletableFuture.allOf(verifyFoliaMainMenus(first), verifyFoliaPermissionEditor(second)))
-            .thenCompose(ignored -> verifyFoliaDialog(first)).whenComplete((ignored, error) ->
+        CompletableFuture<Void> ready = CompletableFuture.completedFuture(null);
+        if (permissions.isFolia()) {
+            ready = onPlayer(second, 1L, () -> {
+                var location = new Location(second.getWorld(), 2048.5, second.getLocation().getY(), 2048.5);
+                return Entity.class.getMethod("teleportAsync", Location.class).invoke(second, location);
+            }).thenCompose(teleport -> (CompletableFuture<?>) teleport).thenAccept(success ->
+                check(Boolean.TRUE.equals(success), "second client teleported to an independent region"));
+        }
+        ready.thenCompose(done -> CompletableFuture.allOf(verifyLiveViewer(first, second),
+            verifyLiveViewer(second, first), asynchronous)).thenCompose(ignored -> CompletableFuture.allOf(verifyLiveMainMenus(first), verifyLivePermissionEditor(second)))
+            .thenCompose(ignored -> verifyLiveDialog(first)).whenComplete((ignored, error) ->
             permissions.getScheduler().run(() -> run(() -> {
-                if (error != null) throw new AssertionError("Live Folia verification failed", error);
-                verifyFoliaPlayerPersistence();
-                distinctPlayerRegions = true;
+                if (error != null) throw new AssertionError("Live player verification failed", error);
+                verifyConnectedPlayerPersistence();
+                distinctPlayerRegions = permissions.isFolia();
+                connectedPlayersVerified = true;
                 finishFirstBoot();
                 Bukkit.shutdown();
             })));
     }
 
-    private CompletableFuture<Void> verifyFoliaViewer(Player player, Player other) {
+    private CompletableFuture<Void> verifyLiveViewer(Player player, Player other) {
         return onPlayer(player, 1L, () -> {
             var scheduler = permissions.getSpigotScheduler();
-            check(scheduler.owns(player) && !scheduler.owns(other), player.getName() + " owns only its own region");
+            check(scheduler.owns(player), "permission checks execute on the owning thread");
+            if (permissions.isFolia()) check(!scheduler.owns(other), player.getName() + " owns only its own region");
             User user = permissions.getUsers().uuid(player.getUniqueId()).orElseThrow();
             Group group = permissions.getGroups().name("compatibility_probe").orElseThrow();
             user.addGroup(group);
-            for (int i = 0; i < 8; i++) user.newPermission("compatibility.folia.grant." + i).create();
-            user.newPermission("compatibility.folia.denied").setPositive(false).create();
-            user.newPermission("compatibility.folia.world").setWorld(player.getWorld().getName()).create();
-            user.newPermission("compatibility.folia.otherworld").setWorld("nonexistent_probe_world").create();
-            check(player.hasPermission("compatibility.folia.grant.0") && player.hasPermission("compatibility.allowed"),
+            for (int i = 0; i < 8; i++) user.newPermission("compatibility.live.grant." + i).create();
+            user.newPermission("compatibility.live.denied").setPositive(false).create();
+            user.newPermission("compatibility.live.world").setWorld(player.getWorld().getName()).create();
+            user.newPermission("compatibility.live.otherworld").setWorld("nonexistent_probe_world").create();
+            check(player.hasPermission("compatibility.live.grant.0") && player.hasPermission("compatibility.allowed"),
                 "live player permissions include direct and inherited grants");
-            check(!player.hasPermission("compatibility.folia.denied"), "live player explicit denial");
-            check(player.hasPermission("compatibility.folia.world") && !player.hasPermission("compatibility.folia.otherworld"),
+            check(!player.hasPermission("compatibility.live.denied"), "live player explicit denial");
+            check(player.hasPermission("compatibility.live.world") && !player.hasPermission("compatibility.live.otherworld"),
                 "live player permissions respect world scope");
-            player.addAttachment(this, "compatibility.folia.attachment", true, 16);
-            check(player.hasPermission("compatibility.folia.attachment"), "live player timed attachment applies");
+            player.addAttachment(this, "compatibility.live.attachment", true, 16);
+            check(player.hasPermission("compatibility.live.attachment"), "live player timed attachment applies");
             check(Bukkit.dispatchCommand(player, "uperms"), "live player can open UltraPermissions via command");
             return null;
         }).thenCompose(ignored -> onPlayer(player, 8L, () -> {
@@ -193,13 +218,13 @@ public final class RuntimeProbe extends JavaPlugin {
         })).thenCompose(ignored -> this.<Void>onPlayer(player, 18L, () -> {
             var top = player.getOpenInventory().getTopInventory();
             check(top.getSize() == 54 && top.getItem(52) != null, "navigation opens the original Groups inventory");
-            check(!player.hasPermission("compatibility.folia.attachment"), "timed attachment expires on the owning region");
+            check(!player.hasPermission("compatibility.live.attachment"), "timed attachment expires on the owning region");
             player.closeInventory();
             return null;
         }));
     }
 
-    private CompletableFuture<Void> verifyFoliaMainMenus(Player player) {
+    private CompletableFuture<Void> verifyLiveMainMenus(Player player) {
         return openFromOverview(player, 20, false, "Overview > Users")
             .thenCompose(ignored -> openFromOverview(player, 22, false, "Group Paths"))
             .thenCompose(ignored -> openFromOverview(player, 29, true, "Overview > Permission Log"))
@@ -226,7 +251,7 @@ public final class RuntimeProbe extends JavaPlugin {
         }));
     }
 
-    private CompletableFuture<Void> verifyFoliaPermissionEditor(Player player) {
+    private CompletableFuture<Void> verifyLivePermissionEditor(Player player) {
         return onPlayer(player, 1L, () -> {
             check(Bukkit.dispatchCommand(player, "uperms " + player.getName()), "opened the original user profile");
             return null;
@@ -250,7 +275,7 @@ public final class RuntimeProbe extends JavaPlugin {
         check(click.isCancelled(), "menu protects the inventory at slot " + slot);
     }
 
-    private CompletableFuture<Void> verifyFoliaDialog(Player player) {
+    private CompletableFuture<Void> verifyLiveDialog(Player player) {
         CompletableFuture<Void> completed = new CompletableFuture<>();
         return onPlayer(player, 1L, () -> {
             new UserInput(player, permissions, "Compatibility", "Chat input") {
@@ -259,7 +284,7 @@ public final class RuntimeProbe extends JavaPlugin {
                 @Override public boolean onResult(String input) {
                     try {
                         check(permissions.getSpigotScheduler().owns(player), "dialog handling returns to the owning region");
-                        check("folia-probe-input".equals(input), "dialog preserves the entered text");
+                        check("live-probe-input".equals(input), "dialog preserves the entered text");
                         completed.complete(null);
                     } catch (Throwable failure) {
                         completed.completeExceptionally(failure);
@@ -269,7 +294,7 @@ public final class RuntimeProbe extends JavaPlugin {
             };
             permissions.getScheduler().runAsync(() -> {
                 try {
-                    var event = new AsyncPlayerChatEvent(true, player, "folia-probe-input", Set.of());
+                    var event = new AsyncPlayerChatEvent(true, player, "live-probe-input", Set.of());
                     Bukkit.getPluginManager().callEvent(event);
                     if (!event.isCancelled()) completed.completeExceptionally(new AssertionError("Dialog input was broadcast"));
                 } catch (Throwable failure) {
@@ -292,11 +317,11 @@ public final class RuntimeProbe extends JavaPlugin {
         return future;
     }
 
-    private void verifyFoliaPlayerPersistence() {
+    private void verifyConnectedPlayerPersistence() {
         var ids = new java.util.HashSet<Integer>();
         for (String name : List.of(OfflineProbeClient.FIRST_PLAYER, OfflineProbeClient.SECOND_PLAYER)) {
             User user = permissions.getUsers().name(name).orElseThrow();
-            var checks = user.getPermissions().stream().filter(permission -> permission.getName().startsWith("compatibility.folia.grant.")).toList();
+            var checks = user.getPermissions().stream().filter(permission -> permission.getName().startsWith("compatibility.live.grant.")).toList();
             check(checks.size() == 8, "all concurrent grants present for " + name);
             for (var permission : checks) ids.add(permission.getId());
         }
@@ -314,6 +339,11 @@ public final class RuntimeProbe extends JavaPlugin {
             () -> new AssertionError("User was not restored after full server restart"));
         Group group = permissions.getGroups().name("compatibility_probe").orElseThrow(
             () -> new AssertionError("Group was not restored after full server restart"));
+        check(permissions.getGroupPaths().name("ProbePathA").orElseThrow().getPriority() == 2
+            && permissions.getGroupPaths().name("ProbePathB").orElseThrow().getPriority() == 1,
+            "custom group path priorities survived restart");
+        check(permissions.getGroups().name("probe_copy").orElseThrow().getActiveInheritedGroups().name("probe_other").isPresent(),
+            "copied inheritance survived restart");
         check(persisted.getActiveGroups().contains(group), "group membership persisted across full JVM restart");
         check("admin".equals(persisted.getPrefix().orElse(null)), "case-only prefix change persisted across restart");
         check(group.getPermissions().stream().anyMatch(p -> "compatibility.allowed".equals(p.getName())),
@@ -352,6 +382,50 @@ public final class RuntimeProbe extends JavaPlugin {
             "changed skin URL produces a distinct profile with the new texture");
     }
 
+    private void commandValidation(User user, Group group) {
+        var console = Bukkit.getConsoleSender();
+        Group scoped = permissions.getGroupStorage().newGroup("probe_scope").create();
+        String world = Bukkit.getWorlds().get(0).getName();
+        scoped.setWorld(world);
+        Bukkit.dispatchCommand(console, "upc RestrictGroupToWorld probe_scope missing_probe_world");
+        check(scoped.getWorld().orElse("").equals(world), "unknown world does not make a group global");
+        Bukkit.dispatchCommand(console, "upc RestrictGroupToWorld probe_scope all");
+        check(scoped.getWorld().isEmpty(), "explicit all clears the world restriction");
+        Bukkit.dispatchCommand(console, "upc SetGroups StorageProbe probe_scope missing_probe_group");
+        check(user.getActiveGroups().size() == 1 && user.getActiveGroups().contains(group),
+            "an unknown group leaves every membership intact");
+        scoped.setPriority(97);
+        Bukkit.dispatchCommand(console, "upc SetGroupPriority probe_scope 99999");
+        check(scoped.getPriority() == 97, "invalid priority does not renumber any group");
+        Bukkit.dispatchCommand(console, "upc SetGroupPriority probe_scope 1");
+        check(scoped.getPriority() == 1, "valid group priority still works");
+        for (String invalid : List.of("deleteUser missing_probe", "DeleteGroup missing_probe",
+                "PurgePlayerGroups missing_probe", "RestrictGroupToWorld missing_probe all",
+                "RegisterUser 0cfd03b1-35a1-40ee-b385-58a43a54859f InvalidProbe maybe")) {
+            Bukkit.dispatchCommand(console, "upc " + invalid);
+        }
+        check(permissions.getUsers().name("InvalidProbe").isEmpty(), "invalid registration does not create an account");
+        Bukkit.dispatchCommand(console, "upc AddGroupPermission probe_scope probe.typo missing_probe_world");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.typo 5unknown");
+        check(scoped.getPermissions().name("probe.typo").isEmpty() && user.getPermissions().name("probe.typo").isEmpty(),
+            "a mistyped world or duration does not grant permanent global rights");
+        Bukkit.dispatchCommand(console, "upc AddGroupPermission probe_scope probe.duration 1h 30m");
+        var duration = scoped.getPermissions().name("probe.duration").get(0);
+        check(duration.getWorld().isEmpty() && duration.getExpiration() > System.currentTimeMillis() + 5300000L,
+            "a duration without a world is still valid");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe -probe.scoped " + world + " 1h");
+        var scopedNode = user.getPermissions().name("probe.scoped").get(0);
+        long end = scopedNode.getExpiration();
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe -probe.scoped " + world + " + 10m");
+        check(scopedNode.getExpiration() == end + 600000L && !scopedNode.isPositive()
+            && scopedNode.getWorld().orElse("").equals(world), "relative change preserves identity, scope and denial");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.scoped all");
+        check(user.getPermissions().name("probe.scoped").size() == 2, "world and global scopes remain separate");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.scoped + 1h");
+        check(user.getPermissions().name("probe.scoped").stream().anyMatch(p -> p.isPermanent() && p.isPositive()),
+            "relative time cannot remove a permanent permission");
+    }
+
     private void rankPathIsolation() {
         Group low = permissions.getGroupStorage().newGroup("probe_low").create();
         Group high = permissions.getGroupStorage().newGroup("probe_high").create();
@@ -362,6 +436,13 @@ public final class RuntimeProbe extends JavaPlugin {
         var second = new me.TechsCode.UltraPermissions.storage.objects.GroupPath("ProbePathB");
         second.setGroupPath(new java.util.ArrayList<>(List.of(other)));
         permissions.getGroupPathStorage().create(second);
+        first.setPriority(2);
+        second.setPriority(1);
+        low.addInheritance(other);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc copyGroup probe_low probe_copy");
+        check(permissions.getGroups().name("probe_copy").orElseThrow().getActiveInheritedGroups().contains(other),
+            "copyGroup includes inherited groups");
+        low.removeInheritance(other);
         User alice = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-alice".getBytes()), "RankAlice", false);
         User bob = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-bob".getBytes()), "RankBob", false);
         alice.addGroup(low); bob.addGroup(low);
@@ -490,6 +571,17 @@ public final class RuntimeProbe extends JavaPlugin {
         ModifiedPermissible permissible = new ModifiedPermissible(player, permissions, permissions.getPermissionLogger());
         check(permissible.hasPermission("compatibility.direct"), "permission grant with real storage");
         check(!permissible.hasPermission("compatibility.denied"), "permission denial with real storage");
+        user.newPermission("compatibility.elapsed").setExpiration(1L).create();
+        check(!permissible.hasPermission("compatibility.elapsed"), "expired grant is ineffective before cleanup");
+        permissions.setToggledPluginsRegistry(new java.util.ArrayList<>(List.of("Ignored", "SECOND")));
+        permissible.hasPermission("ignored.example");
+        permissible.hasPermission("second.example");
+        permissible.hasPermission("visible.example");
+        var logged = java.util.Arrays.stream(permissions.getLoggedPermissionChecks())
+            .map(entry -> entry.getPermission()).toList();
+        check(!logged.contains("ignored.example") && !logged.contains("second.example") && logged.contains("visible.example"),
+            "independent case-insensitive permission log filters");
+        permissions.setToggledPluginsRegistry(new java.util.ArrayList<>());
         java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
@@ -521,8 +613,9 @@ public final class RuntimeProbe extends JavaPlugin {
     private void report(String status, int boot) throws Exception {
         Files.createDirectories(getDataFolder().toPath());
         String json = "{\"status\":\"" + status + "\",\"boot\":" + boot + ",\"assertions\":" + assertions
-            + ",\"platform\":\"" + (permissions.isFolia() ? "Folia" : "Paper")
-            + "\",\"distinct_player_regions\":" + distinctPlayerRegions
+            + ",\"platform\":\"" + (permissions.isFolia() ? "Folia" : Bukkit.getName())
+            + "\",\"connected_player_test\":" + connectedPlayersVerified
+            + ",\"distinct_player_regions\":" + distinctPlayerRegions
             + ",\"server\":\"" + Bukkit.getBukkitVersion() + "\",\"java\":\"" + System.getProperty("java.version") + "\"}\n";
         Files.writeString(getDataFolder().toPath().resolve("verification.json"), json);
         getLogger().info("RUNTIME_PROBE " + status + " (" + assertions + " assertions)");

@@ -97,6 +97,8 @@ public final class SecurityChecks {
         minecraftVersions();
         compatibilityHooks();
         vaultGroupPermissions();
+        activePermissions();
+        inheritanceAndFilters();
         localizationTimeWords();
         localizationPermissionSources();
         performanceHotpaths();
@@ -591,6 +593,155 @@ public final class SecurityChecks {
         groups.add("Localization: Russian/Ukrainian plural forms for 1/2/5/11/21/24 days, hours, minutes, seconds");
     }
 
+    public static final class MemoryBackend extends PersistenceBackend {
+        public MemoryBackend(TechPlugin<?> plugin, String name) { super(); }
+    }
+
+    public static final class GrantViewFixture extends me.TechsCode.UltraPermissions.gui.GrantGroupsListView {
+        public GrantViewFixture() { super(null, null, null); }
+        @Override public void onBack() {}
+    }
+
+    private static final Map<String, org.bukkit.permissions.Permission> children = new HashMap<>();
+
+    private static void inheritanceAndFilters() throws Exception {
+        children.put("root", new org.bukkit.permissions.Permission("root", Map.of("next", true, "negative", false)));
+        children.put("next", new org.bukkit.permissions.Permission("next", Map.of("root", true, "leaf", true)));
+        var resolver = me.TechsCode.UltraPermissions.utility.BukkitChildrenResolver.getInstance();
+        check(resolver.retrieveChildPermissions("root").equals(Set.of("next", "leaf")),
+            "cyclic child permissions terminate and retain only positive children");
+        children.clear();
+        var roots = new me.TechsCode.UltraPermissions.storage.collection.GroupList();
+        var start = new AuditRegressionChecks.FixtureGroup("0", "root");
+        roots.add(start);
+        var previous = start;
+        for (int i = 1; i < 5000; i++) {
+            var next = new AuditRegressionChecks.FixtureGroup(Integer.toString(i), "group" + i);
+            previous.addInheritance(next);
+            previous = next;
+        }
+        previous.addInheritance(start);
+        var resolved = roots.getWithRecursiveInherits();
+        check(resolved.size() == 5000 && resolved.get(4999) == previous,
+            "deep cyclic group inheritance is iterative and preserves lookup order");
+        var registry = new me.TechsCode.UltraPermissions.ToggledPluginsRegistry();
+        JsonObject first = new JsonObject();
+        first.addProperty("One", false);
+        first.addProperty("Two", false);
+        registry.setState(first);
+        JsonObject second = new JsonObject();
+        second.addProperty("Two", false);
+        registry.setState(second);
+        check(registry.getToggledPlugins().equals(List.of("Two")) && !second.has("One"),
+            "remote removal of a logging filter is retained without mutating incoming data");
+        check(PermissionLogger.matchesFilter("plugin.test", "PlUgIn") && !PermissionLogger.matchesFilter("other", "plugin"),
+            "logging filters ignore case without matching unrelated names");
+        groups.add("Cyclic Bukkit nodes / deep group inheritance / synchronized log filters");
+    }
+
+    private static void activePermissions() throws Exception {
+        TestPlugin plugin = allocate(TestPlugin.class);
+        plugin.users = new UserList();
+        plugin.scheduler = new TestScheduler();
+        var groupStore = new me.TechsCode.UltraPermissions.storage.GroupStorage(plugin, MemoryBackend.class);
+        var permissionStore = new me.TechsCode.UltraPermissions.storage.PermissionStorage(plugin, MemoryBackend.class);
+        set(plugin, "groupStorage", groupStore);
+        set(plugin, "permissionStorage", permissionStore);
+        var role = groupStore.newGroup("staff").create();
+        var target = groupStore.newGroup("vip").create();
+        var user = plugin.registerUser(UUID.randomUUID(), "Player", false);
+        var delegate = plugin.registerUser(UUID.randomUUID(), "Moderator", false);
+        user.onMount(plugin);
+        delegate.onMount(plugin);
+        role.addGrantGroup(target, 60L);
+        user.addGroup(role, 1L);
+        check(user.getActiveGroups().isEmpty() && user.getGroups().contains(role.toStored()),
+            "expired membership is inactive even before the cleanup tick, with raw state intact");
+        user.newPermission("test.expired").setExpiration(1L).create();
+        user.newPermission("test.live").create();
+        role.newPermission("test.inherited").create();
+        CachedPlayerPermissionProvider provider = new CachedPlayerPermissionProvider(plugin);
+        PermissionList first = provider.retrieve(user.getUuid(), "world");
+        check(first.size() == 1 && first.get(0).getName().equals("test.live"),
+            "expired direct and inherited nodes are absent from effective permissions");
+        check(provider.retrieve(user.getUuid(), "world") == first, "permanent lookup stays cached");
+        var hook = allocate(PlaceholderAPIHook.class);
+        set(hook, "permissionProvider", provider);
+        var manager = allocate(PluginHookManager.class);
+        set(manager, "placeholderAPIHook", hook);
+        set(plugin, "pluginHookManager", manager);
+        user.getPermissions().name("test.live").get(0).remove();
+        check(provider.retrieve(user.getUuid(), "world").isEmpty(), "PlaceholderAPI drops revoked nodes immediately");
+        var timed = user.newPermission("test.temporary").setExpiration(System.currentTimeMillis() + 400L).create();
+        user.addGroup(role, timed.getExpiration());
+        provider.clearCache();
+        check(provider.retrieve(user.getUuid(), "world").size() == 2, "temporary membership and node start active");
+        Thread.sleep(Math.max(0L, timed.getExpiration() - System.currentTimeMillis()) + 5L);
+        check(provider.retrieve(user.getUuid(), "world").isEmpty(), "warm cache expires without a cleanup tick");
+        var vault = new VaultPermissionHook(plugin);
+        OfflinePlayer offline = proxy(OfflinePlayer.class, (method,args) -> switch(method.getName()) {
+            case "getUniqueId" -> user.getUuid();
+            case "getName" -> null;
+            default -> DEFAULT;
+        });
+        var parent = groupStore.newGroup("parent").create();
+        parent.newPermission("test.parent.*").create();
+        parent.newPermission("test.scoped").setWorld("nether").create();
+        target.addInheritance(parent);
+        user.addGroup(target);
+        check(vault.playerHas("world", offline, "test.parent.child"), "Vault UUID resolves inherited wildcard permissions");
+        check(!vault.playerHas("world", offline, "test.scoped") && vault.playerHas("nether", offline, "test.scoped"),
+            "Vault UUID lookup retains world scope");
+        user.newPermission("-test.parent.child").create();
+        vault.clearCache();
+        check(!vault.playerHas("nether", offline, "test.parent.child"), "exact user denial overrides inherited wildcard");
+        user.removeGroup(target);
+        check(!vault.playerInGroup((World)null, "Player", "staff"), "Vault ignores expired membership in global scope");
+        check(!vault.groupHas("world", "staff", "test.expired"), "Vault denies unknown time-bound nodes");
+        role.newPermission("test.expired").setExpiration(1L).create();
+        check(!vault.groupHas("world", "staff", "test.expired"), "Vault group lookup ignores expired grants");
+        delegate.addGroup(role, 1L);
+        Player sender = proxy(Player.class, (method,args) -> method.getName().equals("getUniqueId") ? delegate.getUuid() : DEFAULT);
+        var command = allocate(me.TechsCode.UltraPermissions.commands.UPCCommand.class);
+        set(command, "plugin", plugin);
+        var root = me.TechsCode.UltraPermissions.base.command.CommandNode.create("upc");
+        command.define(sender, root);
+        java.util.function.Consumer<String> assign = suffix -> {
+            var args = new me.TechsCode.UltraPermissions.base.command.Arguments();
+            args.addAll(List.of(("upc AddGroup Player vip" + suffix).split(" ")));
+            root.execute(sender, sender, args, ignored -> {});
+        };
+        assign.accept(" 40s");
+        check(!user.getGroups().contains(target.toStored()), "expired grant authority is ignored");
+        delegate.addGroup(role);
+        assign.accept(" 40s");
+        long expiry = user.getGroupExpiry(target.toStored());
+        check(expiry > System.currentTimeMillis(), "valid delegated grant accepted");
+        for (String invalid : List.of(" + 40s", " 61s", " -1m", " 1s invalid", "", " 99999999999999999d", " + - 1s")) {
+            assign.accept(invalid);
+            check(user.getGroupExpiry(target.toStored()) == expiry, "invalid or excessive delegated duration rejected: " + invalid);
+        }
+        assign.accept(" + 10s");
+        check(user.getGroupExpiry(target.toStored()) == expiry + 10000, "within-limit extension retained");
+        assign.accept(" - 5s");
+        check(user.getGroupExpiry(target.toStored()) == expiry + 5000, "valid reduction retained");
+        user.addGroup(target);
+        assign.accept(" + 5s");
+        check(user.getGroupExpiry(target.toStored()) == 0L, "relative adjustment preserves permanent membership");
+        GrantViewFixture view = allocate(GrantViewFixture.class);
+        set(view, "group", role);
+        role.getGrantGroups().put(new Stored<>("deleted", () -> groupStore), 30L);
+        check(Arrays.equals(view.getObjects(), new Object[]{target}), "deleted grant targets leave live entries intact");
+        var events = allocate(me.TechsCode.UltraPermissions.storage.SpigotPermissionStorage.class);
+        set(events, "plugin", plugin);
+        var old = timed.createCopy();
+        timed.setServer("lobby");
+        plugin.scheduler.jobs.clear();
+        events.onChange(old, timed);
+        check(plugin.scheduler.jobs.size() == 1, "server change emits exactly one event");
+        groups.add("Expiration before maintenance / PlaceholderAPI invalidation / bounded delegation / stale grant targets / server event");
+    }
+
     private static void vaultGroupPermissions() throws Exception {
         TestPlugin plugin = allocate(TestPlugin.class);
         VaultPermissionFixture vault = allocate(VaultPermissionFixture.class);
@@ -708,13 +859,15 @@ public final class SecurityChecks {
             {"1.8.8-R0.1-SNAPSHOT", 8, 8}, {"1.20-R0.1-SNAPSHOT", 20, 0},
             {"1.21.11-R0.1-SNAPSHOT", 21, 11}, {"26.1.2.build.61-stable", 26, 2},
             {"26.2.build.135-stable", 26, 0}, {"26.2", 26, 0},
-            {"26.3.build.253-stable", 26, 0}, {"26.3", 26, 0}, {"26.3-R0.1-SNAPSHOT", 26, 0}
+            {"26.3.build.253-stable", 26, 0}, {"26.3", 26, 0}, {"26.3-R0.1-SNAPSHOT", 26, 0},
+            {"26.4.build.67-alpha", 26, 0}, {"26.4", 26, 0}, {"26.4-R0.1-SNAPSHOT", 26, 0},
+            {"26.4.1.build.1-stable", 26, 1}
         }) {
             var release = me.TechsCode.UltraPermissions.base.reflection.utility.MinecraftRelease.parse((String)fixture[0]);
             check(release.feature() == (int)fixture[1], "Minecraft feature branch: " + fixture[0]);
             check(release.patch() == (int)fixture[2], "Minecraft patch excludes Paper build: " + fixture[0]);
         }
-        groups.add("Minecraft release formats / Paper 26.2 and 26.3 build suffixes");
+        groups.add("Minecraft release formats / Paper build suffixes through 26.4");
     }
 
     private static void lifecycleAndTranslationReadiness() throws Exception {
@@ -1267,7 +1420,13 @@ public final class SecurityChecks {
             case "getMaterial" -> Material.valueOf((String)a[0]); case "getDataVersion" -> 0; default -> DEFAULT;
         });
         ItemFactory items=proxy(ItemFactory.class,(m,a)-> m.getName().equals("equals") ? Objects.equals(a[0],a[1]) : DEFAULT);
+        var manager = proxy(org.bukkit.plugin.PluginManager.class, (method,args) -> switch(method.getName()) {
+            case "getPermission" -> children.get(args[0]);
+            case "getPermissions", "getDefaultPermissions" -> Set.of();
+            default -> DEFAULT;
+        });
         Server server=proxy(Server.class,(m,a)-> switch(m.getName()) {
+            case "getPluginManager" -> manager;
             case "getName" -> "SecurityFixture"; case "getVersion", "getBukkitVersion" -> "1.21.11-R0.1-SNAPSHOT";
             case "getLogger" -> Logger.getLogger("SecurityFixture"); case "getUnsafe" -> unsafe; case "getItemFactory" -> items;
             case "getOnlinePlayers", "getWorlds" -> List.of();
@@ -1301,6 +1460,30 @@ public final class SecurityChecks {
         check(consoleReplies.get() == 1 && plugin.users.size() == 1, "RegisterUser console command replies without a null Player");
         List<String> usages = new ArrayList<>();
         collectCommands(root, usages);
+        check(usages.stream().filter(line -> line.startsWith("/upc AddGroupPermission ")
+            || line.startsWith("/upc AddPlayerPermission ")).allMatch(line -> line.contains("<Server>")),
+            "network permission grants require an explicit server");
+        var network = allocate(me.TechsCode.UltraPermissions.base.networking.SpigotNetworkManager.class);
+        var servers = new me.TechsCode.UltraPermissions.base.networking.ServerList();
+        servers.add(plugin.currentServer);
+        set(network, "networkData", new me.TechsCode.UltraPermissions.base.networking.NetworkData("test", servers));
+        set(plugin, "networkManager", network);
+        var parser = me.TechsCode.UltraPermissions.commands.CommandOptions.class.getDeclaredMethod(
+            "permission", UltraPermissions.class, List.class, boolean.class);
+        parser.setAccessible(true);
+        var scoped = (me.TechsCode.UltraPermissions.commands.CommandOptions)
+            parser.invoke(null, plugin, List.of("SURVIVAL", "all", "1h", "20m"), true);
+        check("survival".equals(scoped.getServer()) && scoped.getWorld() == null && scoped.getSecs() == 4800,
+            "network grant retains the canonical server and time without an explicit world");
+        for (String invalid : List.of("", "unknown", "all missing", "all 0s", "all 999999999999999999d", "local + - 2m")) {
+            try {
+                parser.invoke(null, plugin, invalid.isEmpty() ? List.of() : List.of(invalid.split(" ")), true);
+                throw new AssertionError("Invalid network permission options accepted: " + invalid);
+            } catch (java.lang.reflect.InvocationTargetException rejected) {
+                check(rejected.getCause() instanceof IllegalArgumentException || rejected.getCause() instanceof ArithmeticException,
+                    "invalid network options rejected before a write: " + invalid);
+            }
+        }
         plugin.currentServer = null;
         var standalone = me.TechsCode.UltraPermissions.base.command.CommandNode.create("upc");
         command.define(null, standalone);
@@ -1355,6 +1538,8 @@ public final class SecurityChecks {
         @Override public PermissionList getInheritedPermissions() { return new PermissionList(inherited); }
     }
     public static class TestPlugin extends UltraPermissions {
+        @Override public boolean isDefaultPermissionsEnabled(){return false;}
+        @Override public boolean isNegativePermsOverrideEnabled(){return false;}
         UserList users; TestScheduler scheduler; TestManager manager; SpigotMessagingService messaging; List<String> logs;
         me.TechsCode.UltraPermissions.base.networking.NServer currentServer;
         public TestPlugin(){super(null);}

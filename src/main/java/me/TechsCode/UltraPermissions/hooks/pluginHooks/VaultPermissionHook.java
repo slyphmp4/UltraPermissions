@@ -1,11 +1,8 @@
 package me.TechsCode.UltraPermissions.hooks.pluginHooks;
 
 import com.google.common.base.Preconditions;
-import java.util.Collections;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import me.TechsCode.UltraPermissions.CachedPlayerPermissionProvider;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.networking.NServer;
@@ -53,70 +50,51 @@ public class VaultPermissionHook extends Permission {
       return true;
    }
 
-   public boolean playerHas(String var1, final String var2, final String var3) {
-      if (var2 == null) {
-         return false;
-      }
+   public boolean playerHas(String world, String name, String node) {
+      if (name == null || node == null) return false;
+      // Name-based Bukkit lookups may do network I/O. Use the stored identity when available.
+      Optional<User> stored = this.user(name);
+      OfflinePlayer profile = stored.isPresent() ? Bukkit.getOfflinePlayer(stored.get().getUuid()) : Bukkit.getPlayerExact(name);
+      return this.checkPlayer(world, profile, stored.orElse(null), node);
+   }
 
-      if (var1 == null) {
-         var1 = UUID.randomUUID().toString();
-      }
+   public boolean playerHas(String world, OfflinePlayer player, String node) {
+      if (player == null || node == null) return false;
+      return this.checkPlayer(world, player, this.plugin.getUsers().uuid(player.getUniqueId()).orElse(null), node);
+   }
 
-      final String var4 = var1;
-      OfflinePlayer profile = Bukkit.getOfflinePlayer(var2);
-      PermissionLookup var5 = new PermissionLookup(var3) {
+   private boolean checkPlayer(String world, OfflinePlayer profile, User user, String node) {
+      PermissionLookup lookup = new PermissionLookup(node) {
          @Override
          public LookupCheck[] getChecks() {
             return new LookupCheck[]{
-               profile != null ? new OperatorLookupCheck(VaultPermissionHook.this.plugin, profile) : new BlankCheck(),
-               VaultPermissionHook.this.plugin.isDefaultPermissionsEnabled() && profile != null ? new DefaultPermissionCheck(profile) : new BlankCheck(),
+               profile != null ? new OperatorLookupCheck(plugin, profile) : new BlankCheck(),
+               profile != null && plugin.isDefaultPermissionsEnabled() ? new DefaultPermissionCheck(profile) : new BlankCheck(),
                new DefinedPermissionCheck() {
                   @Override
                   public List<me.TechsCode.UltraPermissions.storage.objects.Permission> getDefinedPermissions() {
-                     Optional var1x = VaultPermissionHook.this.user(var2);
-                     if (!var1x.isPresent()) {
-                        return Collections.emptyList();
+                     if (user == null) return List.of();
+                     PermissionList scoped = permissionProvider.retrieve(user.getUuid(), world);
+                     // Keep Vault's exact-user then direct-group priority. The normal resolver
+                     // also covers inherited, child and wildcard nodes when no exact rule exists.
+                     PermissionList exact = scoped.name(node);
+                     if (exact.isEmpty()) return scoped;
+                     for (var permission : exact) {
+                        if (permission.getHolder().isUser()) return List.of(permission);
                      }
-
-                     User var2x = (User)var1x.get();
-                     PermissionList var3x = VaultPermissionHook.this.plugin
-                        .getPermissions()
-                        .holder(Collections.singletonList(Holder.fromUser(var2x)))
-                        .servers(true, VaultPermissionHook.this.plugin.getThisServer().map(NServer::getName).orElse(null))
-                        .worlds(true, var4);
-                     Optional var4x = var3x.name(var3).stream().findFirst();
-                     if (var4x.isPresent()) {
-                        return Collections.singletonList((me.TechsCode.UltraPermissions.storage.objects.Permission)var4x.get());
-                     }
-
-                     for (Group var7 : var2x.getActiveGroups()
-                        .servers(true, VaultPermissionHook.this.plugin.getThisServer().map(NServer::getName).orElse(null))
-                        .worlds(true, var4 != null && !var4.isEmpty() ? var4 : "world")
-                        .stream()
-                        .sorted(Comparator.comparingInt(Group::getPriority))
-                        .toList()) {
-                        PermissionList var8 = VaultPermissionHook.this.plugin
-                           .getPermissions()
-                           .holder(Collections.singletonList(Holder.fromGroup(var7)))
-                           .servers(true, VaultPermissionHook.this.plugin.getThisServer().map(NServer::getName).orElse(null))
-                           .worlds(true, var4);
-                        Optional var9 = var8.name(var3).stream().findFirst();
-                        if (var9.isPresent()) {
-                           return Collections.singletonList((me.TechsCode.UltraPermissions.storage.objects.Permission)var9.get());
+                     for (Group group : user.getActiveGroups()) {
+                        Holder holder = Holder.fromGroup(group);
+                        for (var permission : exact) {
+                           if (permission.getHolder().equals(holder)) return List.of(permission);
                         }
                      }
-
-                     return Collections.emptyList();
+                     return scoped;
                   }
                }
             };
          }
       };
-      return this.plugin.readRegionalModel(() -> var5.perform().getResult());
-   }
-
-   public boolean playerHas(String var1, OfflinePlayer var2, String var3) {
-      return this.playerHas(var1, var2.getName(), var3);
+      return this.plugin.readRegionalModel(() -> lookup.perform().getResult());
    }
 
    public boolean playerHas(Player var1, String var2) {
@@ -186,7 +164,7 @@ public class VaultPermissionHook extends Permission {
    }
 
    public boolean groupAdd(World var1, String var2, String var3) {
-      return this.groupAdd(var1.getName(), var2, var3);
+      return this.groupAdd(var1 == null ? null : var1.getName(), var2, var3);
    }
 
    public boolean groupRemove(String var1, String var2, String var3) {
@@ -194,17 +172,17 @@ public class VaultPermissionHook extends Permission {
    }
 
    public boolean groupRemove(World var1, String var2, String var3) {
-      return this.groupRemove(var1.getName(), var2, var3);
+      return this.groupRemove(var1 == null ? null : var1.getName(), var2, var3);
    }
 
    public boolean playerInGroup(String var1, String var2, String var3) {
       Optional var4 = this.user(var2);
       Optional var5 = this.group(var1, var3);
-      return var4.isPresent() && var5.isPresent() ? ((User)var4.get()).getGroups().contains(((Group)var5.get()).toStored()) : false;
+      return var4.isPresent() && var5.isPresent() ? ((User)var4.get()).getActiveGroups().contains(var5.get()) : false;
    }
 
    public boolean playerInGroup(World var1, String var2, String var3) {
-      return this.playerInGroup(var1.getName(), var2, var3);
+      return this.playerInGroup(var1 == null ? null : var1.getName(), var2, var3);
    }
 
    public boolean playerInGroup(String var1, OfflinePlayer var2, String var3) {
@@ -238,7 +216,7 @@ public class VaultPermissionHook extends Permission {
       Optional var4 = this.user(var2);
       Optional var5 = this.group(var1, var3);
       if (var4.isPresent() && var5.isPresent()) {
-         if (!((User)var4.get()).getGroups().contains(((Group)var5.get()).toStored())) {
+         if (!((User)var4.get()).getActiveGroups().contains(var5.get())) {
             return false;
          }
 

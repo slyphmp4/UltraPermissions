@@ -1,7 +1,7 @@
 package me.TechsCode.UltraPermissions.bungee;
 
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +15,7 @@ import me.TechsCode.UltraPermissions.base.networking.BungeeNetworkManager;
 import me.TechsCode.UltraPermissions.base.registry.RegistrationChoice;
 import me.TechsCode.UltraPermissions.base.storage.implementations.MySQL;
 import me.TechsCode.UltraPermissions.base.visual.Color;
+import me.TechsCode.UltraPermissions.internal.PermissionSnapshot;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupOutcome;
 import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
@@ -35,6 +36,7 @@ import me.TechsCode.UltraPermissions.storage.objects.User;
 import net.md_5.bungee.api.ProxyServer;
 import net.md_5.bungee.api.connection.ProxiedPlayer;
 import net.md_5.bungee.api.event.LoginEvent;
+import net.md_5.bungee.api.event.PlayerDisconnectEvent;
 import net.md_5.bungee.api.event.PermissionCheckEvent;
 import net.md_5.bungee.api.plugin.Listener;
 import net.md_5.bungee.api.plugin.Plugin;
@@ -44,7 +46,7 @@ import org.jetbrains.annotations.NotNull;
 public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener, UltraPermissionsAPI, StorageController {
    private static UltraPermissionsAPI api;
    private boolean loaded;
-   private HashMap<ProxiedPlayer, PermissionList> permissionsCache;
+   private ConcurrentHashMap<UUID, PermissionSnapshot> permissionsCache;
    private GroupStorage groupStorage;
    private PermissionStorage permissionStorage;
    private UserStorage userStorage;
@@ -57,6 +59,7 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
 
    @Override
    protected void onEnable() {
+      this.permissionsCache = new ConcurrentHashMap<>();
       api = this;
       this.loaded = false;
       new BungeeNetworkManager(this);
@@ -75,7 +78,6 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
 
    private void onLoad() {
       this.loaded = true;
-      this.permissionsCache = new HashMap<>();
       this.groupStorage = new GroupStorage(this, MySQL.class);
       this.permissionStorage = new PermissionStorage(this, MySQL.class);
       this.userStorage = new UserStorage(this, MySQL.class);
@@ -86,6 +88,7 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
 
    @Override
    protected void onDisable() {
+      if (this.permissionsCache != null) this.permissionsCache.clear();
       if (api == this) {
          api = null;
       }
@@ -107,26 +110,34 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
                }};
             }
          };
-         LookupOutcome var4 = var3.perform();
+         LookupOutcome var4 = this.readModel(var3::perform);
          var1.setHasPermission(var4.getResult());
       }
    }
 
-   public PermissionList getPermissions(ProxiedPlayer var1) {
-      if (this.permissionsCache.containsKey(var1)) {
-         return this.permissionsCache.get(var1);
-      } else {
-         Optional var2 = this.userStorage.getUsers().uuid(var1.getUniqueId());
-         if (!var2.isPresent()) {
-            this.log("Cannot find the user (" + var1.getUniqueId() + "). Please check your database connection.");
+   public PermissionList getPermissions(ProxiedPlayer player) {
+      UUID uuid = player.getUniqueId();
+      return this.readModel(() -> {
+         long now = System.currentTimeMillis();
+         PermissionSnapshot cached = this.permissionsCache.get(uuid);
+         if (cached != null && now < cached.validUntil()) return cached.permissions();
+
+         User user = this.userStorage.getUsers().uuid(uuid).orElse(null);
+         if (user == null) {
+            this.log("Cannot find the user (" + uuid + "). Please check your database connection.");
             return null;
-         } else {
-            PermissionList var3 = ((User)var2.get()).getPermissions().bungee();
-            var3.addAll(((User)var2.get()).getAdditionalPermissions().bungee());
-            this.permissionsCache.put(var1, var3);
-            return var3;
          }
-      }
+         PermissionList resolved = user.getPermissions().bungee();
+         resolved.addAll(user.getAdditionalPermissions().bungee());
+         PermissionSnapshot snapshot = PermissionSnapshot.of(user, resolved, now);
+         this.permissionsCache.put(uuid, snapshot);
+         return snapshot.permissions();
+      });
+   }
+
+   @EventHandler
+   public void disconnect(PlayerDisconnectEvent event) {
+      this.permissionsCache.remove(event.getPlayer().getUniqueId());
    }
 
    @EventHandler
@@ -202,7 +213,7 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
 
    @Override
    public PublicRegistry getPublicRegistry() {
-      return null;
+      return this.publicRegistry;
    }
 
    public static UltraPermissionsAPI getAPI() {
@@ -211,7 +222,7 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
 
    @Override
    public void onDataModification() {
-      this.permissionsCache.clear();
+      if (this.permissionsCache != null) this.permissionsCache.clear();
    }
 
    @Override

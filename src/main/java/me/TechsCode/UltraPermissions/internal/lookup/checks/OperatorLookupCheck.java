@@ -23,7 +23,7 @@ public class OperatorLookupCheck implements LookupCheck {
          if (this.offlinePlayer.isOp()) {
             Optional var2 = this.plugin.getUsers().uuid(this.offlinePlayer.getUniqueId());
             if (var2.isPresent()) {
-               boolean var3 = ((User)var2.get()).getPermissions().name(var1).stream().anyMatch(var0 -> !var0.isPositive());
+               boolean var3 = ((User)var2.get()).getPermissions().name(var1).stream().anyMatch(var0 -> !var0.isExpired() && !var0.isPositive());
                return new LookupOutcome(!var3, "Operator Rights");
             }
          }

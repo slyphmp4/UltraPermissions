@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/** A minimal Minecraft 26.3 client for the isolated test container's loopback interface. */
+/** A minimal Minecraft 26.3/26.4 client for the isolated test container's loopback interface. */
 public final class OfflineProbeClient {
     private static final String HOST = "127.0.0.1";
     private static final int PORT = 25565;
@@ -60,7 +60,7 @@ public final class OfflineProbeClient {
                 Thread.sleep(300);
             }
         }
-        throw new IOException("The local Folia test server never became ready", last);
+        throw new IOException("The local test server never became ready", last);
     }
 
     private static Socket connect() throws IOException {
@@ -95,7 +95,7 @@ public final class OfflineProbeClient {
             System.out.println(name + " entered configuration");
             configure(in, out);
             System.out.println(name + " finished login and configuration");
-            acknowledgePlay(in, out);
+            acknowledgePlay(in, out, protocol);
         }
     }
 
@@ -116,13 +116,19 @@ public final class OfflineProbeClient {
         }
     }
 
-    private static void acknowledgePlay(DataInputStream in, DataOutputStream out) throws IOException {
+    private static void acknowledgePlay(DataInputStream in, DataOutputStream out, int protocol) throws IOException {
+        // Minecraft 26.4 added a clientbound packet before these three play packets.
+        int offset = switch (protocol) {
+            case 777 -> 0; // 26.3
+            case 778 -> 1; // 26.4
+            default -> throw new IOException("Unsupported loopback protocol " + protocol);
+        };
         double x = 0, y = 0, z = 0;
         float yaw = 0, pitch = 0;
         try {
             for (;;) {
                 var frame = readFrame(in);
-                switch (readVarInt(frame)) {
+                switch (readVarInt(frame) - offset) {
                     case 0x20 -> { return; }
                     case 0x2D -> send(out, 0x1C, body -> body.writeLong(frame.readLong()));
                     case 0x49 -> {

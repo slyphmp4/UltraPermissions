@@ -138,7 +138,7 @@ public class UpdateServer {
    }
 
    /** Require a published, non-prerelease GitHub release and a plain numeric stable tag. */
-   private static String publishedStableTag(String body) {
+   static String publishedStableTag(String body) {
       try {
          JsonObject data = new Gson().fromJson(body, JsonObject.class);
          if (data == null || !data.has("tag_name") || !data.has("draft") || !data.has("prerelease")
@@ -161,7 +161,7 @@ public class UpdateServer {
 
 
    /** Accept exactly one published executable JAR, with GitHub's own SHA-256 digest. */
-   private static ReleaseAsset publishedVerifiedAsset(String body, String tag) {
+   static ReleaseAsset publishedVerifiedAsset(String body, String tag) {
       if (tag == null || !validVersion(tag) || tag.contains("-")) return null;
       try {
          JsonObject data = new Gson().fromJson(body, JsonObject.class);

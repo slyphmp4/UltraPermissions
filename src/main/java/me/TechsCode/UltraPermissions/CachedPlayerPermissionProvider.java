@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import me.TechsCode.UltraPermissions.base.networking.NServer;
+import me.TechsCode.UltraPermissions.internal.PermissionSnapshot;
 import me.TechsCode.UltraPermissions.storage.collection.GroupList;
 import me.TechsCode.UltraPermissions.storage.collection.PermissionList;
 import me.TechsCode.UltraPermissions.storage.objects.Holder;
@@ -35,16 +36,15 @@ public class CachedPlayerPermissionProvider {
    }
 
    private synchronized PermissionList retrieveLocked(UUID uuid, String world) {
-      if (!thisServer.isPresent()) {
-         Optional<NServer> detected = this.plugin.getThisServer();
-         if (detected.isPresent()) {
-            thisServer = detected;
-            cache.clear();
-         }
+      Optional<NServer> detected = this.plugin.getThisServer();
+      if (!thisServer.map(NServer::getName).equals(detected.map(NServer::getName))) {
+         thisServer = detected;
+         cache.clear();
       }
 
+      long now = System.currentTimeMillis();
       CacheEntry existing = cache.get(uuid);
-      if (existing != null && Objects.equals(existing.world, world)) return existing.list;
+      if (existing != null && now < existing.validUntil && Objects.equals(existing.world, world)) return existing.list;
 
       Optional<User> found = this.plugin.getUsers().uuid(uuid);
       if (!found.isPresent()) return new PermissionList();
@@ -56,8 +56,9 @@ public class CachedPlayerPermissionProvider {
       ArrayList<Holder> holders = new ArrayList<>(groups.holders());
       holders.add(Holder.fromUser(found.get()));
       PermissionList resolved = this.plugin.getPermissions().holder(holders).servers(true, server).worlds(true, world);
-      cache.put(uuid, new CacheEntry(resolved, world));
-      return resolved;
+      PermissionSnapshot snapshot = PermissionSnapshot.of(found.get(), resolved, now);
+      cache.put(uuid, new CacheEntry(snapshot.permissions(), world, snapshot.validUntil()));
+      return snapshot.permissions();
    }
 
    public synchronized void clearCache() {
@@ -67,8 +68,14 @@ public class CachedPlayerPermissionProvider {
    public class CacheEntry {
       final PermissionList list;
       final String world;
+      private final long validUntil;
 
       public CacheEntry(PermissionList list, String world) {
+         this(list, world, Long.MAX_VALUE);
+      }
+
+      private CacheEntry(PermissionList list, String world, long validUntil) {
+         this.validUntil = validUntil;
          this.list = list;
          this.world = world;
       }

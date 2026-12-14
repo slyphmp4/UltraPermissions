@@ -93,6 +93,16 @@ public class User extends Storable implements PermissionHolder {
       });
    }
 
+   /** Replace a fully validated list in one storage update, including an explicit empty list. */
+   public void replaceGroups(GroupList groups) {
+      this.mutate(() -> {
+         Map<Stored<Group>, Long> replacement = new ConcurrentHashMap<>();
+         for (Group group : groups) replacement.put(group.toStored(), 0L);
+         this.rankups = replacement;
+         this.sync();
+      });
+   }
+
    public long getGroupExpiry(Stored<Group> var1) {
       return this.rankups.getOrDefault(var1, 0L);
    }
@@ -106,10 +116,12 @@ public class User extends Storable implements PermissionHolder {
    }
 
    private GroupList activeGroups() {
+      long now = System.currentTimeMillis();
       return this.rankups
-         .keySet()
+         .entrySet()
          .stream()
-         .map(var0 -> var0.get().orElse(null))
+         .filter(entry -> entry.getValue() == 0L || entry.getValue() > now)
+         .map(entry -> entry.getKey().get().orElse(null))
          .filter(Objects::nonNull)
          .collect(Collectors.toCollection(GroupList::new))
          .bestToWorst();
