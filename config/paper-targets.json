@@ -40,5 +40,14 @@
     "url": "https://fill-data.papermc.io/v1/objects/f9df8e19f4bdee97dbded48095391ea69c64342a4e19624db4f5e0d0136dfe0b/paper-26.3-253.jar",
     "java": 25,
     "container_image": "eclipse-temurin@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507"
+  },
+  "26.4": {
+    "build": 67,
+    "sha256": "ad51e20a08f65ba808db3a7d22e39c780a6e26c948232262a23ffcd7715e7215",
+    "url": "https://fill-data.papermc.io/v1/objects/ad51e20a08f65ba808db3a7d22e39c780a6e26c948232262a23ffcd7715e7215/paper-26.4-67.jar",
+    "java": 25,
+    "container_image": "eclipse-temurin@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507",
+    "channel": "ALPHA",
+    "connected_players": true
   }
 }

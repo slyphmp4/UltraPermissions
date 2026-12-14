@@ -125,10 +125,12 @@ jobs:
       fail-fast: false
       matrix:
         platform: [Paper]
-        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3']
+        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3', '26.4']
         include:
           - platform: Folia
             version: '26.3'
+          - platform: Cardboard
+            version: '26.4'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -167,7 +169,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        paper: ['26.2', '26.3']
+        paper: ['26.2', '26.3', '26.4']
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -202,7 +204,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   compatibility-report:
-    name: Verify one JAR across the complete Paper and Folia matrix
+    name: Verify one JAR across the complete Paper, Folia and Cardboard matrix
     needs: [build, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

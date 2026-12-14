@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the pinned Paper or Folia compatibility probe in a disposable Docker container."""
+"""Run the pinned Paper, Folia or Cardboard compatibility probe in a disposable Docker container."""
 import argparse
 import hashlib
 import json
@@ -33,10 +33,36 @@ def command(*args, timeout=180, capture=False):
                           stdout=subprocess.PIPE if capture else None).stdout
 
 
+def verified_download(source, destination):
+    request = urllib.request.Request(source["url"], headers={
+        "User-Agent": "UltraPermissions-tests/5.6.21 (https://github.com/slyphmp4/UltraPermissions)"})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != source["sha256"]:
+        raise RuntimeError(f"{destination.name} SHA-256 mismatch")
+    destination.write_bytes(data)
+
+
+def prepare_cardboard(work, target, version, base, image):
+    mods = work / "mods"
+    mods.mkdir()
+    verified_download(target, mods / "Cardboard.jar")
+    verified_download(target["fabric_api"], mods / "fabric-api.jar")
+    verified_download(target["installer"], work / "fabric-installer.jar")
+    verified_download(target["minecraft"], work / "server.jar")
+    launch = ["docker", "run", "--rm", *base, image, "java"]
+    command(*launch, "-jar", "fabric-installer.jar", "server", "-mcversion", version, "-loader", target["loader"])
+    # Cache the bridge's own libraries before installing either plugin. The bootstrap
+    # stops at settings initialization. All gameplay runs below with --network none.
+    server = "fabric-server-launch.jar"
+    command(*launch, "-Xmx1536M", "-jar", server, "--initSettings", timeout=300)
+    return server
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--platform", choices=("Paper", "Folia"), default="Paper")
-    parser.add_argument("--server-version", "--paper-version", dest="version", default="26.3",
+    parser.add_argument("--platform", choices=("Paper", "Folia", "Cardboard"), default="Paper")
+    parser.add_argument("--server-version", "--paper-version", dest="version",
                         help="Pinned server version for this platform")
     parser.add_argument("--plugin", type=Path, required=True)
     parser.add_argument("--probe", type=Path, required=True)
@@ -49,12 +75,14 @@ def main():
         parser.error("This runtime test requires explicit --accept-eula.")
     platform = args.platform
     folia = platform == "Folia"
+    args.version = args.version or ("26.3" if folia else "26.4")
     targets = targets_for(platform)
     if args.version not in targets:
         parser.error(f"{platform} {args.version} is not pinned.")
-    if folia and args.performance:
+    if platform != "Paper" and args.performance:
         parser.error("The synthetic performance workload is defined for Paper.")
     target = targets[args.version]
+    connected = not args.performance and (folia or target.get("connected_players", False))
     image, server_sha = target["container_image"], target["sha256"]
     target_name = platform.lower()
     server_jar = target_name + ".jar"
@@ -66,17 +94,13 @@ def main():
         "java_major": target["java"],
         "container_image": image,
     }
+    if "channel" in target:
+        pinned["server_channel"] = target["channel"]
     plugin, probe = args.plugin.resolve(strict=True), args.probe.resolve(strict=True)
     work, reports = args.work_dir.resolve(), args.report_dir.resolve()
     work.mkdir(parents=True, exist_ok=False)
     reports.mkdir(parents=True, exist_ok=True)
     print(f"Downloading pinned {platform} {args.version} build {target['build']} / Java {target['java']}...", flush=True)
-    request = urllib.request.Request(target["url"], headers={"User-Agent": "UltraPermissions-tests/5.6.21 (https://github.com/slyphmp4/UltraPermissions)"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        data = response.read()
-    if hashlib.sha256(data).hexdigest() != server_sha:
-        raise RuntimeError(f"{platform} SHA-256 mismatch")
-    (work / server_jar).write_bytes(data)
     command("docker", "pull", image)
     base = ["--hostname", "localhost", "--memory", "2300m", "--cpus", "2",
             "--pids-limit", "256", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
@@ -86,7 +110,13 @@ def main():
         base += ["--user", f"{os.getuid()}:{os.getgid()}"]
     # Only the verified server bootstrap can access the network. The plugin is installed afterwards.
     print("Preparing server dependencies (no plugin installed)...", flush=True)
-    command("docker", "run", "--rm", *base, image, "java", "-Dpaperclip.patchonly=true", "-jar", server_jar)
+    if platform == "Cardboard":
+        server_jar = prepare_cardboard(work, target, args.version, base, image)
+        pinned.update(fabric_loader=target["loader"], fabric_api=target["fabric_api"]["version"],
+                      fabric_api_sha256=target["fabric_api"]["sha256"], minecraft_sha256=target["minecraft"]["sha256"])
+    else:
+        verified_download(target, work / server_jar)
+        command("docker", "run", "--rm", *base, image, "java", "-Dpaperclip.patchonly=true", "-jar", server_jar)
     (work / "plugins").mkdir(exist_ok=True)
     shutil.copyfile(plugin, work / "plugins/UltraPermissions.jar")
     shutil.copyfile(probe, work / "plugins/RuntimeProbe.jar")
@@ -96,8 +126,7 @@ def main():
         b"view-distance=2\nsimulation-distance=2\ngenerate-structures=false\nmax-tick-time=60000\n"
         b"level-type=minecraft:flat\ngenerator-settings={\"layers\":[{\"block\":\"minecraft:bedrock\",\"height\":1}],\"biome\":\"minecraft:plains\"}\n"
         b"pause-when-empty-seconds=-1\nenforce-secure-profile=false\nnetwork-compression-threshold=-1\n")
-    if folia:
-        # Folia's whitelist also applies to offline-mode loopback connections.
+    if connected:
         names = ("FoliaOwnerA", "FoliaOwnerB")
         whitelist = [
             {"uuid": str(uuid.UUID(bytes=hashlib.md5(f"OfflinePlayer:{name}".encode("utf8")).digest(), version=3)), "name": name}
@@ -106,6 +135,7 @@ def main():
         (work / "whitelist.json").write_text(json.dumps(whitelist) + "\n", encoding="utf8")
         with (work / "server.properties").open("ab") as properties:
             properties.write(b"white-list=true\nenforce-whitelist=true\n")
+    if folia:
         configuration = work / "config"
         configuration.mkdir(exist_ok=True)
         (configuration / "paper-global.yml").write_text("threaded-regions:\n  threads: 2\n", encoding="utf8")
@@ -120,15 +150,17 @@ def main():
             java_args = ["java", "-Xms512M", "-Xmx1536M"]
             if args.performance:
                 java_args.append("-Dultrapermissions.performanceProbe=true")
+            if connected:
+                java_args.append("-Dultrapermissions.connectedProbe=true")
             java_args.extend(["-jar", server_jar, "--nogui"])
             command("docker", "run", "--detach", "--name", name, "--network", "none", *base, image, *java_args)
-            if folia and boot == 1:
-                client_log = (reports / "folia-clients.log").open("w", encoding="utf8")
+            if connected and boot == 1:
+                client_log = (reports / f"{target_name}-clients.log").open("w", encoding="utf8")
                 client = subprocess.Popen(
                     ["docker", "exec", name, "java", "-Xms16M", "-Xmx96M", "-cp", "plugins/RuntimeProbe.jar",
                      "me.techscode.compatibility.OfflineProbeClient"],
                     stdout=client_log, stderr=subprocess.STDOUT)
-            deadline = time.monotonic() + (260 if args.performance else 180 if folia else 150)
+            deadline = time.monotonic() + (260 if args.performance else 180 if connected else 150)
             while time.monotonic() < deadline:
                 state = json.loads(command("docker", "inspect", "--format", "{{json .State}}", name, capture=True))
                 if not state["Running"]:
@@ -136,7 +168,7 @@ def main():
                         raise RuntimeError(f"Boot {boot}: {platform} exited unsuccessfully: {state}")
                     break
                 if client is not None and client.poll() not in (None, 0):
-                    raise RuntimeError(f"Folia loopback client exited with status {client.returncode}")
+                    raise RuntimeError(f"{platform} loopback client exited with status {client.returncode}")
                 time.sleep(2)
             else:
                 raise TimeoutError(f"Boot {boot}: runtime probe exceeded its deadline")
@@ -156,8 +188,16 @@ def main():
                         or result.get("assertions", 0) < min_checks
                         or not matches_server(result, platform, args.version, target["java"])):
                     raise RuntimeError(f"Boot {boot} failed or did not run expected checks: {result}")
+            if connected and boot == 1 and result.get("connected_player_test") is not True:
+                raise RuntimeError(f"{platform} did not complete both live client checks")
             if folia and boot == 1 and result.get("distinct_player_regions") is not True:
                 raise RuntimeError("Folia probe did not complete live checks in distinct player regions")
+            if platform == "Cardboard":
+                logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True, check=True)
+                for marker in (f"Loading Minecraft {args.version} with Fabric Loader {target['loader']}",
+                               f"fabric-api {target['fabric_api']['version']}", f"Cardboard version {target['build']}"):
+                    if marker not in logs.stdout + logs.stderr:
+                        raise RuntimeError(f"Missing Cardboard runtime marker: {marker}")
             return result
         finally:
             logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
@@ -209,8 +249,13 @@ def main():
     # A configured but unusable database must stop the server, without loading
     # old local rights or damaging the existing authoritative data files.
     permission_folder = work / "plugins/UltraPermissions"
-    protected_files = [p for p in permission_folder.glob("*.json") if p.name != "Registry.json"]
-    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in protected_files}
+    def permission_files():
+        return {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in permission_folder.glob("*.json") if p.name != "Registry.json"}
+
+    before = permission_files()
+    if not {"Users.json", "Permissions.json", "Groups.json", "GroupPaths.json"}.issubset(before):
+        raise RuntimeError("Missing permission files before storage failure")
     (permission_folder / "mysql.properties").write_text(
         "hostname=db.invalid\nport=3306\ndatabase=fixture\nusername=fixture\npassword=fixture\nssl=false\n", encoding="utf8")
     name = "ultrapermissions-failclosed-" + uuid.uuid4().hex[:12]
@@ -233,7 +278,7 @@ def main():
             raise RuntimeError("Startup failure did not invoke the permissions safety stop")
         if "[UltraPermissions] Successfully loaded" in output or state["OOMKilled"]:
             raise RuntimeError("Configured MySQL failure loaded the plugin or exhausted memory")
-        after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in protected_files}
+        after = permission_files()
         if before != after:
             raise RuntimeError("Failed MySQL startup changed the existing local permission data")
     finally:
@@ -248,7 +293,7 @@ def main():
         **pinned,
         "plugin_sha256": hashlib.sha256(plugin.read_bytes()).hexdigest(),
         "network": "none",
-        "connected_player_test": folia,
+        "connected_player_test": first["connected_player_test"],
         "distinct_player_regions": first.get("distinct_player_regions", False),
         "persistence_across_restart": True,
         "native_update_folder_handover": True,
