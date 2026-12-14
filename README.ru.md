@@ -5,7 +5,7 @@
 <p align="center">
 <a href="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml"><img src="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml/badge.svg" alt="Сборка и проверка"></a>
 <a href="https://github.com/slyphmp4/UltraPermissions/releases"><img src="https://img.shields.io/github/v/release/slyphmp4/UltraPermissions" alt="Релиз"></a>
-<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.3-268c84" alt="Minecraft target through 26.3">
+<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.4-268c84" alt="Minecraft target through 26.4">
 <img src="https://img.shields.io/badge/build-JDK%2021-268c84" alt="JDK 21">
 </p>
 
@@ -38,7 +38,7 @@
 3. Для начала администрирования выполните **из консоли** `upc AddSuperAdmin ВашНик`, когда пользователь уже зарегистрирован после входа, затем откройте `/uperms`.
 4. Для сети или MySQL следуйте [инструкции настройки](docs/CONFIGURATION.ru.md). Все узлы должны использовать эту security-версию.
 
-**Minecraft Java Edition: совместимость до 26.3.** Один JAR плагина проверяется на Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, Folia 26.3 с подходящей Java 17, 21 или 25. Предыдущие версии серверов и поддержка прокси описаны в [матрице совместимости](docs/COMPATIBILITY.ru.md). Классы приложения имеют целевой уровень Java 17; сборка использует JDK 21. Это исходный код версии 5.6.21; актуальные опубликованные стабильные выпуски доступны в GitHub Releases.
+**Minecraft Java Edition: совместимость до 26.4.** Один JAR плагина проверяется на Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 (ALPHA), Cardboard 26.4.0, Folia 26.3 с подходящей Java 17, 21 или 25. Предыдущие версии серверов и поддержка прокси описаны в [матрице совместимости](docs/COMPATIBILITY.ru.md). Классы приложения имеют целевой уровень Java 17; сборка использует JDK 21. Это исходный код версии 5.6.21; актуальные опубликованные стабильные выпуски доступны в GitHub Releases.
 
 ## Команды и права
 
@@ -69,7 +69,7 @@ bash ./gradlew clean build --offline
 
 GitHub Actions запускает чистую сборку на **Ubuntu и Windows / JDK 21**. `verifyComponents` проверяет SHA зависимостей, состав JAR, отсутствие серверных API и тестовых классов в плагине, ресурсы, версию, целевой уровень Java и **7085 контрактов API**. `verifySecurityFixes` проверяет подделку/повтор сообщений, связывание параметров SQL, отказ пула, сессии GUI, кодеки предметов, политику TLS и административные ветки команд. Сеть и системные процессы в тестовой JVM заблокированы.
 
-Отдельная проверка запускает один и тот же JAR на шести закреплённых версиях Paper и **Folia 26.3** в Docker. Два локальных клиента проверяют навигацию по меню, ввод через чат и права в разных регионах Folia. Тестовые контейнеры работают без внешней сети. См. [матрицу совместимости](docs/COMPATIBILITY.ru.md). Тег `v<version>` запускает CI релиза, который после успешных проверок прикрепляет JAR, исходники, полный проект и контрольные суммы SHA-256.
+В Docker один JAR проверяется на семи версиях Paper, **Folia 26.3** и **Cardboard 26.4.0**. Два локальных клиента проверяют меню, ввод в чате и права на обоих серверах 26.4 и в разных регионах Folia. Тестовые контейнеры работают без внешней сети. См. [матрицу совместимости](docs/COMPATIBILITY.ru.md). Тег `v<version>` запускает CI релиза, который после успешных проверок прикрепляет JAR, исходники, полный проект и контрольные суммы SHA-256.
 
 ## Авторство и лицензии
 

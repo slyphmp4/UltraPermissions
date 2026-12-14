@@ -1460,6 +1460,30 @@ public final class SecurityChecks {
         check(consoleReplies.get() == 1 && plugin.users.size() == 1, "RegisterUser console command replies without a null Player");
         List<String> usages = new ArrayList<>();
         collectCommands(root, usages);
+        check(usages.stream().filter(line -> line.startsWith("/upc AddGroupPermission ")
+            || line.startsWith("/upc AddPlayerPermission ")).allMatch(line -> line.contains("<Server>")),
+            "network permission grants require an explicit server");
+        var network = allocate(me.TechsCode.UltraPermissions.base.networking.SpigotNetworkManager.class);
+        var servers = new me.TechsCode.UltraPermissions.base.networking.ServerList();
+        servers.add(plugin.currentServer);
+        set(network, "networkData", new me.TechsCode.UltraPermissions.base.networking.NetworkData("test", servers));
+        set(plugin, "networkManager", network);
+        var parser = me.TechsCode.UltraPermissions.commands.CommandOptions.class.getDeclaredMethod(
+            "permission", UltraPermissions.class, List.class, boolean.class);
+        parser.setAccessible(true);
+        var scoped = (me.TechsCode.UltraPermissions.commands.CommandOptions)
+            parser.invoke(null, plugin, List.of("SURVIVAL", "all", "1h", "20m"), true);
+        check("survival".equals(scoped.getServer()) && scoped.getWorld() == null && scoped.getSecs() == 4800,
+            "network grant retains the canonical server and time without an explicit world");
+        for (String invalid : List.of("", "unknown", "all missing", "all 0s", "all 999999999999999999d", "local + - 2m")) {
+            try {
+                parser.invoke(null, plugin, invalid.isEmpty() ? List.of() : List.of(invalid.split(" ")), true);
+                throw new AssertionError("Invalid network permission options accepted: " + invalid);
+            } catch (java.lang.reflect.InvocationTargetException rejected) {
+                check(rejected.getCause() instanceof IllegalArgumentException || rejected.getCause() instanceof ArithmeticException,
+                    "invalid network options rejected before a write: " + invalid);
+            }
+        }
         plugin.currentServer = null;
         var standalone = me.TechsCode.UltraPermissions.base.command.CommandNode.create("upc");
         command.define(null, standalone);

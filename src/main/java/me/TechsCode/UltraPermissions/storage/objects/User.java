@@ -93,6 +93,16 @@ public class User extends Storable implements PermissionHolder {
       });
    }
 
+   /** Replace a fully validated list in one storage update, including an explicit empty list. */
+   public void replaceGroups(GroupList groups) {
+      this.mutate(() -> {
+         Map<Stored<Group>, Long> replacement = new ConcurrentHashMap<>();
+         for (Group group : groups) replacement.put(group.toStored(), 0L);
+         this.rankups = replacement;
+         this.sync();
+      });
+   }
+
    public long getGroupExpiry(Stored<Group> var1) {
       return this.rankups.getOrDefault(var1, 0L);
    }

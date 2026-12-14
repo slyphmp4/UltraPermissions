@@ -7,7 +7,7 @@ This project retains the original TechsCode behavior and GUI. Build hardening mu
 - Wrapper: **Gradle 8.14.9**, a stable maintenance release; its wrapper JAR SHA-256 is `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`.
 - Distribution: `gradle-8.14.9-bin.zip`, SHA-256 `a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff`.
 - Both values are listed by [Gradle's official release checksums](https://gradle.org/release-checksums/), recorded in `gradle/wrapper/provenance.json`, and checked in CI before executing the wrapper.
-- CI pins **Eclipse Temurin 21.0.13+9** on both Linux and Windows to avoid compiler patch drift. Gradle uses Java 21 toolchains; compilation targets **Java 17** (`--release 17`). The Paper 26.2 compatibility probe runs Java 25 inside a pinned container.
+- CI pins **Eclipse Temurin 21.0.13+9** on both Linux and Windows to avoid compiler patch drift. Gradle uses Java 21 toolchains; compilation targets **Java 17** (`--release 17`). Minecraft 26.x tests run Java 25 in pinned containers. The 26.4 matrix pins Paper build 67 (ALPHA) and Cardboard 26.4.0 with Fabric Loader 0.20.1 and Fabric API 0.169.3+26.4.
 - Keeping the verified Gradle 8.14.9 wrapper avoids an untested major-version migration. Revisit Gradle 9 only with its upgrade guide, a regenerated/authenticated wrapper JAR, and the full CI matrix.
 
 ## Offline dependency model

@@ -129,6 +129,7 @@ public final class RuntimeProbe extends JavaPlugin {
                 check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc ListGroups"), "console command dispatch");
                 playerPermissions();
                 rankPathIsolation();
+                commandValidation(user, group);
                 verifyLanguages();
                 if (connectedProbe) {
                     waitForPlayers(System.nanoTime() + TimeUnit.SECONDS.toNanos(90));
@@ -379,6 +380,50 @@ public final class RuntimeProbe extends JavaPlugin {
         check(!first.getOwnerProfile().getUniqueId().equals(changed.getOwnerProfile().getUniqueId())
                 && changed.getOwnerProfile().getTextures().getSkin().equals(new URL(secondSkin)),
             "changed skin URL produces a distinct profile with the new texture");
+    }
+
+    private void commandValidation(User user, Group group) {
+        var console = Bukkit.getConsoleSender();
+        Group scoped = permissions.getGroupStorage().newGroup("probe_scope").create();
+        String world = Bukkit.getWorlds().get(0).getName();
+        scoped.setWorld(world);
+        Bukkit.dispatchCommand(console, "upc RestrictGroupToWorld probe_scope missing_probe_world");
+        check(scoped.getWorld().orElse("").equals(world), "unknown world does not make a group global");
+        Bukkit.dispatchCommand(console, "upc RestrictGroupToWorld probe_scope all");
+        check(scoped.getWorld().isEmpty(), "explicit all clears the world restriction");
+        Bukkit.dispatchCommand(console, "upc SetGroups StorageProbe probe_scope missing_probe_group");
+        check(user.getActiveGroups().size() == 1 && user.getActiveGroups().contains(group),
+            "an unknown group leaves every membership intact");
+        scoped.setPriority(97);
+        Bukkit.dispatchCommand(console, "upc SetGroupPriority probe_scope 99999");
+        check(scoped.getPriority() == 97, "invalid priority does not renumber any group");
+        Bukkit.dispatchCommand(console, "upc SetGroupPriority probe_scope 1");
+        check(scoped.getPriority() == 1, "valid group priority still works");
+        for (String invalid : List.of("deleteUser missing_probe", "DeleteGroup missing_probe",
+                "PurgePlayerGroups missing_probe", "RestrictGroupToWorld missing_probe all",
+                "RegisterUser 0cfd03b1-35a1-40ee-b385-58a43a54859f InvalidProbe maybe")) {
+            Bukkit.dispatchCommand(console, "upc " + invalid);
+        }
+        check(permissions.getUsers().name("InvalidProbe").isEmpty(), "invalid registration does not create an account");
+        Bukkit.dispatchCommand(console, "upc AddGroupPermission probe_scope probe.typo missing_probe_world");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.typo 5unknown");
+        check(scoped.getPermissions().name("probe.typo").isEmpty() && user.getPermissions().name("probe.typo").isEmpty(),
+            "a mistyped world or duration does not grant permanent global rights");
+        Bukkit.dispatchCommand(console, "upc AddGroupPermission probe_scope probe.duration 1h 30m");
+        var duration = scoped.getPermissions().name("probe.duration").get(0);
+        check(duration.getWorld().isEmpty() && duration.getExpiration() > System.currentTimeMillis() + 5300000L,
+            "a duration without a world is still valid");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe -probe.scoped " + world + " 1h");
+        var scopedNode = user.getPermissions().name("probe.scoped").get(0);
+        long end = scopedNode.getExpiration();
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe -probe.scoped " + world + " + 10m");
+        check(scopedNode.getExpiration() == end + 600000L && !scopedNode.isPositive()
+            && scopedNode.getWorld().orElse("").equals(world), "relative change preserves identity, scope and denial");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.scoped all");
+        check(user.getPermissions().name("probe.scoped").size() == 2, "world and global scopes remain separate");
+        Bukkit.dispatchCommand(console, "upc AddPlayerPermission StorageProbe probe.scoped + 1h");
+        check(user.getPermissions().name("probe.scoped").stream().anyMatch(p -> p.isPermanent() && p.isPositive()),
+            "relative time cannot remove a permanent permission");
     }
 
     private void rankPathIsolation() {

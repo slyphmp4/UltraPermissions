@@ -74,7 +74,8 @@ This list is checked against the actual command tree in standalone and network m
 - `Permission` is a permission node; a leading `-` specifies denial, for example `-minecraft.command.op`.
 - `[options]` for permission assignments supports a duration such as `1d 2h 5m 10s`, a world name and the context words `local`/`bungee`. Explicit Server/World arguments in network forms select the corresponding scope. Assignments without a duration are permanent.
 - `AddGroup` accepts the same time abbreviations at the end of the command. Delegation additionally limits the allowed group and maximum assignment duration.
-- `SetGroups` treats the remaining arguments as group names and skips unknown names. **Existing groups are removed first**; use exact names.
+- For `AddPlayerPermission`, use a separate `+` or `-` and a positive duration to change a timed assignment. The server, world and grant or denial must match. Invalid durations and unknown worlds are rejected.
+- `SetGroups` — Validate all names before replacing memberships. An unknown group preserves the original list. An empty list still clears all memberships.
 - `Prefix`/`Suffix` support formatting. Use `none` to remove a value; `clearAll` in user forms affects every user.
 
 ## Examples
