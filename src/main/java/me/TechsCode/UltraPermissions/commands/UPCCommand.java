@@ -1,6 +1,7 @@
 package me.TechsCode.UltraPermissions.commands;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
@@ -42,6 +43,7 @@ import me.TechsCode.UltraPermissions.storage.objects.UserRankup;
 import me.TechsCode.UltraPermissions.transfer.TransferAssistant;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
 
 public class UPCCommand extends Command {
    private final UltraPermissions plugin;
@@ -442,12 +444,13 @@ public class UPCCommand extends Command {
                   var2.require(new SuperadminRequirement(this.plugin));
                   var2.action(
                      (var3, var4, var5) -> {
-                        ArgumentValue var6 = var1xx.getValue(var5);
+                        ArgumentValue<Group> var6 = var1xx.getValue(var5);
+                        if (!this.isValidGroup(var3, var6)) return;
                         ArgumentValue var7 = var2.getValue(var5);
                         if (this.plugin.getGroups().name((String)var7.get()).isPresent()) {
                            var3.sendMessage(this.plugin.getPrefix() + COPY_GROUP_UNSUCCESSFUL.get().replace("%group%", (CharSequence)var7.get()));
                         } else {
-                           this.plugin
+                           Group copy = this.plugin
                               .newGroup((String)var7.get())
                               .setIcon(((Group)var6.get()).getIcon())
                               .setPrefix(((Group)var6.get()).getPrefix().orElse(null))
@@ -455,10 +458,9 @@ public class UPCCommand extends Command {
                               .setServer(((Group)var6.get()).getServer().orElse(null))
                               .setWorld(((Group)var6.get()).getWorld().orElse(null))
                               .create();
-                           Optional var8 = this.plugin.getGroups().name((String)var7.get());
 
                            for (Permission var10 : ((Group)var6.get()).getPermissions()) {
-                              ((Group)var8.get())
+                              copy
                                  .newPermission(var10.getName())
                                  .setExpiration(var10.getExpiration())
                                  .setServer(var10.getServer().orElse(null))
@@ -467,15 +469,13 @@ public class UPCCommand extends Command {
                                  .create();
                            }
 
-                           for (Stored var12 : ((Group)var6.get()).getInheritedGroups()) {
-                              ((Group)var8.get()).getInheritedGroups().add(var12);
-                           }
+                           ((Group)var6.get()).getActiveInheritedGroups().forEach(copy::addInheritance);
 
                            var3.sendMessage(
                               this.plugin.getPrefix()
                                  + COPY_GROUP_SUCCESSFUL.get()
                                     .replace("%group%", ((Group)var6.get()).getName())
-                                    .replace("%copyGroup%", ((Group)var8.get()).getName())
+                                    .replace("%copyGroup%", copy.getName())
                            );
                         }
                      }
@@ -486,104 +486,89 @@ public class UPCCommand extends Command {
       );
    }
 
-   private void AddGroupCommand(CommandNode<String, SpecificArgument> var1) {
-      var1.newNode(
-         new SpecificArgument("AddGroup"),
-         var1x -> var1x.newNode(
-            new UserArgument(this.plugin, EmptyReason.INVALID),
-            var1xx -> var1xx.newNode(
-               new GroupArgument(this.plugin, EmptyReason.INVALID),
-               var2 -> var2.action(
-                  (var3, var4, var5) -> {
-                     ArgumentValue var6 = var1xx.getValue(var5);
-                     ArgumentValue var7 = var2.getValue(var5);
-                     boolean var8 = false;
-                     boolean var9 = false;
-                     long var10 = Tools.getTimeSecondsFromString(String.join(" ", var5));
-                     long var12 = var10 == 0L ? 0L : System.currentTimeMillis() + 1000L * var10;
-                     Optional var14 = null;
-                     if (var4 != null) {
-                        var14 = this.plugin.getUsers().uuid(var4.getUniqueId());
-                     }
-
-                     if (this.isValidUser(var3, var6) && this.isValidGroup(var3, var7)) {
-                        if (var4 != null && var14.isPresent()) {
-                           var8 = ((User)var14.get())
-                              .getGroups()
-                              .stream()
-                              .anyMatch(
-                                 var1xxxxx -> var1xxxxx.isPresent() && var1xxxxx.get().get().getGrantGroups().containsKey(((Group)var7.get()).toStored())
-                              );
-                           var9 = ((User)var14.get())
-                              .getGroups()
-                              .stream()
-                              .anyMatch(
-                                 var3x -> var3x.isPresent() && var3x.get().get().getGrantGroups().containsKey(((Group)var7.get()).toStored())
-                                    ? var3x.get()
-                                       .get()
-                                       .getGrantGroups()
-                                       .entrySet()
-                                       .stream()
-                                       .anyMatch(
-                                          var3xx -> var3xx.getKey().equals(((Group)var7.get()).toStored())
-                                             && (var3xx.getValue() >= var10 && var10 != 0L || var3xx.getValue() == 0L)
-                                       )
-                                    : false
-                              );
-                        }
-
-                        if (!var9 && var4 != null) {
-                           var14 = this.plugin.getUsers().uuid(var4.getUniqueId());
-                           if (var14.isPresent() && !((User)var14.get()).isSuperadmin()) {
-                              var3.sendMessage(
-                                 this.plugin.getPrefix()
-                                    + PLAYER_ADD_GROUP_NOT_TIME_ALLOWED.get()
-                                       .replace("%group%", ((Group)var7.get()).getName())
-                                       .replace("%duration%", var12 != 0L ? Tools.getTimeString(var10) : PLAYER_ADD_GROUP_WORD_PERMANENT.get())
-                              );
-                              return;
-                           }
-                        }
-
-                        if (var8 && var9 || var4 == null || var14.isPresent() && ((User)var14.get()).isSuperadmin()) {
-                           boolean var15 = false;
-                           String var16 = ((Group)var7.get()).getName();
-                           String var17 = ((User)var6.get()).getName();
-                           String var18 = var12 != 0L ? Tools.getTimeString(var10) : "none";
-                           String var19 = "";
-                           if (var5.contains("+")) {
-                              var19 = "+";
-                           }
-
-                           if (var5.contains("-")) {
-                              var19 = "-";
-                           }
-
-                           Phrase var20 = var12 != 0L ? PLAYER_ADD_GROUP_TIMED : PLAYER_ADD_GROUP;
-                           var3.sendMessage(
-                              this.plugin.getPrefix()
-                                 + var20.get().replace("%group%", var16).replace("%player%", var17).replace("%time%", var18).replace("%operator%", var19)
-                           );
-                           if (((User)var6.get()).getActiveGroups().name(var16).isPresent()) {
-                              var15 = true;
-                           }
-
-                           if (var5.contains("+") && var15) {
-                              long var23 = ((User)var6.get()).getGroupExpiry(((Group)var7.get()).toStored());
-                              ((User)var6.get()).addGroup((Group)var7.get(), var23 + 1000L * var10);
-                           } else if (var5.contains("-") && var15) {
-                              long var21 = ((User)var6.get()).getGroupExpiry(((Group)var7.get()).toStored());
-                              ((User)var6.get()).addGroup((Group)var7.get(), var21 - 1000L * var10);
-                           } else {
-                              ((User)var6.get()).addGroup((Group)var7.get(), var12);
-                           }
-                        }
-                     }
-                  }
-               )
+   private void AddGroupCommand(CommandNode<String, SpecificArgument> root) {
+      root.newNode(new SpecificArgument("AddGroup"), command ->
+         command.newNode(new UserArgument(this.plugin, EmptyReason.INVALID), userNode ->
+            userNode.newNode(new GroupArgument(this.plugin, EmptyReason.INVALID), groupNode ->
+               groupNode.action((sender, player, args) -> {
+                  ArgumentValue<User> user = userNode.getValue(args);
+                  ArgumentValue<Group> group = groupNode.getValue(args);
+                  if (!this.isValidUser(sender, user) || !this.isValidGroup(sender, group)) return;
+                  this.assignGroup(sender, player, user.get(), group.get(), groupNode.getSpareArguments(args));
+               })
             )
          )
       );
+   }
+
+   private void assignGroup(CommandSender sender, Player player, User target, Group group, List<String> options) {
+      String operator = "";
+      long seconds = 0L;
+      long now = System.currentTimeMillis();
+      long expiry;
+      try {
+         for (String token : options) {
+            if (token.equals("+") || token.equals("-")) {
+               if (!operator.isEmpty()) throw new IllegalArgumentException();
+               operator = token;
+            } else {
+               if (!token.matches("[0-9]+[dhms]")) throw new IllegalArgumentException();
+               long value = Long.parseLong(token.substring(0, token.length() - 1));
+               long unit = switch (token.charAt(token.length() - 1)) {
+                  case 'd' -> 86400L;
+                  case 'h' -> 3600L;
+                  case 'm' -> 60L;
+                  default -> 1L;
+               };
+               seconds = Math.addExact(seconds, Math.multiplyExact(value, unit));
+            }
+         }
+         if (!options.isEmpty() && seconds == 0L) throw new IllegalArgumentException();
+         long delta = Math.multiplyExact(seconds, 1000L);
+         if (operator.isEmpty()) {
+            expiry = seconds == 0L ? 0L : Math.addExact(now, delta);
+         } else {
+            long previous = target.getGroupExpiry(group.toStored());
+            if (previous <= now) throw new IllegalArgumentException();
+            expiry = operator.equals("+") ? Math.addExact(previous, delta) : Math.subtractExact(previous, delta);
+            // Zero represents permanent membership, never a relative adjustment.
+            if (expiry <= 0L) throw new IllegalArgumentException();
+         }
+      } catch (IllegalArgumentException | ArithmeticException invalid) {
+         sender.sendMessage(this.plugin.getPrefix() + INVALID_ARGUMENTS.get());
+         return;
+      }
+
+      if (player != null) {
+         User actor = this.plugin.getUsers().uuid(player.getUniqueId()).orElse(null);
+         if (actor == null) return;
+         if (!actor.isSuperadmin()) {
+            // Validate both the requested duration and the resulting time left after an extension.
+            boolean allowed = false;
+            for (Group role : GrantGroupsRequirement.activeGroups(this.plugin, actor, player)) {
+               Long limit = role.getGrantGroups().get(group.toStored());
+               if (limit == null || limit < 0L) continue;
+               if (limit == 0L || seconds > 0L && seconds <= limit
+                  && expiry - now <= java.util.concurrent.TimeUnit.SECONDS.toMillis(limit)) {
+                  allowed = true;
+                  break;
+               }
+            }
+            if (!allowed) {
+               sender.sendMessage(this.plugin.getPrefix() + PLAYER_ADD_GROUP_NOT_TIME_ALLOWED.get()
+                  .replace("%group%", group.getName())
+                  .replace("%duration%", seconds == 0L ? PLAYER_ADD_GROUP_WORD_PERMANENT.get() : Tools.getTimeString(seconds)));
+               return;
+            }
+         }
+      }
+
+      if (expiry != 0L && expiry <= now) target.removeGroup(group);
+      else target.addGroup(group, expiry);
+      Phrase message = expiry == 0L ? PLAYER_ADD_GROUP : PLAYER_ADD_GROUP_TIMED;
+      sender.sendMessage(this.plugin.getPrefix() + message.get()
+         .replace("%group%", group.getName()).replace("%player%", target.getName())
+         .replace("%time%", Tools.getTimeString(seconds)).replace("%operator%", operator));
    }
 
    private void AddGroupPermission(CommandNode<String, SpecificArgument> var1) {

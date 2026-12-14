@@ -1,6 +1,6 @@
 {
-  "version": "8.14.6",
+  "version": "8.14.9",
   "wrapper_sha256": "ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0",
-  "wrapper_checksum_source": "https://services.gradle.org/distributions/gradle-8.14.6-wrapper.jar.sha256",
-  "distribution_sha256": "7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24"
+  "wrapper_checksum_source": "https://services.gradle.org/distributions/gradle-8.14.9-wrapper.jar.sha256",
+  "distribution_sha256": "a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff"
 }

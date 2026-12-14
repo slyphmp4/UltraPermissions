@@ -1,7 +1,6 @@
 package me.TechsCode.UltraPermissions;
 
 import java.util.ArrayList;
-import java.util.Map.Entry;
 import me.TechsCode.UltraPermissions.base.registry.RegistryStorable;
 import me.TechsCode.UltraPermissions.dependencies.gson.JsonObject;
 
@@ -14,19 +13,8 @@ public class ToggledPluginsRegistry extends RegistryStorable {
 
    @Override
    public void setState(JsonObject var1) {
-      ArrayList<String> next = new ArrayList<>(this.toggledPlugins);
-      for (String var3 : next) {
-         if (var1.get(var3) == null) {
-            var1.addProperty(var3, false);
-         }
-      }
-
-      for (Entry var5 : var1.entrySet()) {
-         if (!next.contains(var5.getKey())) {
-            next.add((String)var5.getKey());
-         }
-      }
-      this.toggledPlugins = next;
+      // A synchronized registry row is the whole exclusion list. Missing names were re-enabled.
+      this.toggledPlugins = new ArrayList<>(var1.keySet());
    }
 
    @Override

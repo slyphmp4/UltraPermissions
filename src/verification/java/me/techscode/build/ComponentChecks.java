@@ -22,12 +22,13 @@ public final class ComponentChecks {
             require(sha(Files.readAllBytes(file)).equals(values[0]), "Dependency checksum mismatch: " + values[1]);
         }
         int libraries = 0, resources = 0, application = 0, contracts = 0;
-        Path library = root.resolve("libs/repository/me/techscode/ultrapermissions/runtime-libraries/5.6.15/runtime-libraries-5.6.15.jar");
+        Path library = Path.of(args[3]);
         try (ZipFile jar = new ZipFile(artifact.toFile()); ZipFile dependencies = new ZipFile(library.toFile())) {
             Set<String> vendor = new HashSet<>(), entries = new HashSet<>();
             for (ZipEntry entry : Collections.list(dependencies.entries())) {
                 if (entry.isDirectory()) continue;
                 require(entry.getName().endsWith(".class"), "Unexpected runtime dependency entry");
+                require(metadata(read(dependencies, entry.getName())).major <= 61, "Library exceeds Java 17 target: " + entry.getName());
                 vendor.add(entry.getName());
                 require(Arrays.equals(read(dependencies, entry.getName()), read(jar, entry.getName())), "Packaged dependency differs: " + entry.getName());
                 libraries++;
@@ -35,7 +36,7 @@ public final class ComponentChecks {
             for (ZipEntry entry : Collections.list(jar.entries())) {
                 String name = entry.getName();
                 require(entries.add(name), "Duplicate archive entry: " + name);
-                for (String prefix : List.of("org/bukkit/", "net/md_5/", "net/luckperms/", "net/milkbowl/", "be/maximvdw/", "lombok/", "ru/tehkode/", "com/nametagedit/", "me/techscode/security/", "me/techscode/build/")) {
+                for (String prefix : List.of("org/bukkit/", "com/google/common/", "com/mojang/authlib/", "me/clip/placeholderapi/", "me/techscode/compatibility/", "net/md_5/", "net/luckperms/", "net/milkbowl/", "be/maximvdw/", "lombok/", "ru/tehkode/", "com/nametagedit/", "me/techscode/security/", "me/techscode/build/")) {
                     require(!name.startsWith(prefix), "Provided API/test class leaked into release: " + name);
                 }
                 if (name.endsWith(".class") && !vendor.contains(name)) {
@@ -62,7 +63,7 @@ public final class ComponentChecks {
                 }
             }
             for (String file : List.of("plugin.yml", "bungee.yml")) {
-                require(new String(read(jar, file), StandardCharsets.UTF_8).contains("version: " + version), "Metadata version mismatch");
+                require(new String(read(jar, file), StandardCharsets.UTF_8).lines().anyMatch(("version: " + version)::equals), "Metadata version mismatch");
             }
             Map<String, Metadata> types = new HashMap<>();
             for (String line : Files.readAllLines(root.resolve("config/api-contracts.tsv"))) {

@@ -53,9 +53,17 @@ public class PermissionLogger implements Listener {
       if (playerId != null) entries.keySet().removeIf(key -> key.player().equals(playerId));
    }
 
+   public static boolean matchesFilter(String node, String filter) {
+      if (filter == null || filter.isEmpty()) return false;
+      for (int i = 0; i <= node.length() - filter.length(); i++) {
+         if (node.regionMatches(true, i, filter, 0, filter.length())) return true;
+      }
+      return false;
+   }
+
    public synchronized void clearManually(Player player, String search) {
       if (player == null || search == null) return;
       UUID id = player.getUniqueId();
-      entries.keySet().removeIf(key -> key.player().equals(id) && key.permission().contains(search));
+      entries.keySet().removeIf(key -> key.player().equals(id) && matchesFilter(key.permission(), search));
    }
 }

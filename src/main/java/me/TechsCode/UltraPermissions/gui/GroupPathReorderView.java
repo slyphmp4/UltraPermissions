@@ -31,8 +31,8 @@ public abstract class GroupPathReorderView extends PageableGUI<GroupPath> {
       this.plugin = var2;
       int var3 = 1;
 
-      for (GroupPath var5 : var2.getGroupPaths()) {
-         var5.setPriority(var3);
+      for (GroupPath var5 : var2.getGroupPaths().stream().sorted(Comparator.comparingInt(GroupPath::getPriority)).toList()) {
+         if (var5.getPriority() != var3) var5.setPriority(var3);
          var3++;
       }
    }

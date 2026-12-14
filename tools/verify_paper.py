@@ -71,7 +71,7 @@ def main():
     work.mkdir(parents=True, exist_ok=False)
     reports.mkdir(parents=True, exist_ok=True)
     print(f"Downloading pinned {platform} {args.version} build {target['build']} / Java {target['java']}...", flush=True)
-    request = urllib.request.Request(target["url"], headers={"User-Agent": "UltraPermissions-tests/5.6.20 (https://github.com/slyphmp4/UltraPermissions)"})
+    request = urllib.request.Request(target["url"], headers={"User-Agent": "UltraPermissions-tests/5.6.21 (https://github.com/slyphmp4/UltraPermissions)"})
     with urllib.request.urlopen(request, timeout=60) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != server_sha:

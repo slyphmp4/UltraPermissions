@@ -1,7 +1,7 @@
 plugins { id 'java'; id 'idea' }
 
 group = 'me.TechsCode'
-version = '5.6.20'
+version = '5.6.21'
 
 repositories { maven { url = uri('libs/repository') } }
 java {
@@ -9,8 +9,8 @@ java {
     withSourcesJar()
 }
 dependencies {
-    compileOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.15:compile-api'
-    runtimeOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.15'
+    compileOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.21:compile-api'
+    runtimeOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.21'
     compileOnly fileTree(dir: 'libs/compile-only', include: '*.jar')
 }
 // Verify every checked-in library before javac loads it; CI also checks the Wrapper before execution.
@@ -103,9 +103,9 @@ tasks.named('sourcesJar', Jar) { archiveFileName = 'UltraPermissions-sources.jar
 tasks.named('processResources', ProcessResources) { exclude 'META-INF/MANIFEST.MF' }
 idea { module { excludeDirs += files('build', 'dist', '.gradle') } }
 tasks.named('wrapper', Wrapper) {
-    gradleVersion = '8.14.6'
+    gradleVersion = '8.14.9'
     distributionType = Wrapper.DistributionType.BIN
-    distributionSha256Sum = '7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24'
+    distributionSha256Sum = 'a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff'
 }
 tasks.register('verifyComponents', JavaExec) {
     group = 'verification'
@@ -114,7 +114,7 @@ tasks.register('verifyComponents', JavaExec) {
     classpath = sourceSets.verification.runtimeClasspath
     mainClass = 'me.techscode.build.ComponentChecks'
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
-    args projectDir.absolutePath, tasks.named('jar').get().archiveFile.get().asFile.absolutePath, project.version.toString()
+    args projectDir.absolutePath, tasks.named('jar').get().archiveFile.get().asFile.absolutePath, project.version.toString(), configurations.runtimeClasspath.singleFile.absolutePath
 }
 tasks.register('verifySecurityFixes', JavaExec) {
     group = 'verification'

@@ -1,5 +1,5 @@
 {
-  "bundle_version": "5.6.15",
+  "bundle_version": "5.6.21",
   "baseline": {
     "filename": "runtime-baseline-5.6.8.jar",
     "url": "https://raw.githubusercontent.com/slyphmp4/UltraPermissions/f86f5dead2cd1a34dcdb8390708072b4885534fa/libs/repository/me/techscode/ultrapermissions/runtime-libraries/5.6.8/runtime-libraries-5.6.8.jar",
@@ -22,13 +22,13 @@
     {
       "group": "com.google.errorprone",
       "artifact": "error_prone_annotations",
-      "version": "2.52.0",
-      "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.52.0/error_prone_annotations-2.52.0.jar",
-      "sha256": "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4",
-      "upstream_checksum_algorithm": "sha256",
-      "upstream_checksum": "24822b246a2da324006fc5a1c940b1d2cf9cd716e530155c39fea695d5ab01c4",
+      "version": "2.53.0",
+      "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.53.0/error_prone_annotations-2.53.0.jar",
+      "sha256": "cd2d6921538eaa749a38b026c7a2bebad8c4d461add3177ddc07187755fac644",
+      "upstream_checksum_algorithm": "sha512",
+      "upstream_checksum": "bf9908c86cd774b6b7509bc1fd838ebc23172db5ff4d4c6976b0923efcf5a6155a99df24d5aadc9edfd6c897222bcfdfbbaff6e29fdf9572df4ff16d37998a24",
       "maximum_base_class_major": 52,
-      "filename": "error_prone_annotations-2.52.0.jar",
+      "filename": "error_prone_annotations-2.53.0.jar",
       "source_package": "com/google/errorprone",
       "target_package": "com/google/errorprone"
     },
@@ -87,13 +87,13 @@
     {
       "group": "org.apache.commons",
       "artifact": "commons-lang3",
-      "version": "3.21.0",
-      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.21.0/commons-lang3-3.21.0.jar",
-      "sha256": "a2af247ec4db6eb8947e18e23e0433e4871a7c5d0a40e1f92e46ede54ae1defe",
+      "version": "3.22.0",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-lang3/3.22.0/commons-lang3-3.22.0.jar",
+      "sha256": "2ea88052c8662bf51874f4159467ba24b040b22dfd54d2596e11936896c76192",
       "upstream_checksum_algorithm": "sha1",
-      "upstream_checksum": "7bad013a5acee0a078d75fc352a906baa57acb74",
+      "upstream_checksum": "fda38d1637719132fa12b5b96ea99958fc7150e7",
       "maximum_base_class_major": 52,
-      "filename": "commons-lang3-3.21.0.jar",
+      "filename": "commons-lang3-3.22.0.jar",
       "source_package": "org/apache/commons/lang3",
       "target_package": "me/TechsCode/UltraPermissions/dependencies/commons/lang3"
     },
@@ -165,14 +165,15 @@
     {
       "group": "de.tr7zw",
       "artifact": "item-nbt-api",
-      "version": "2.16.1",
-      "url": "https://repo.codemc.io/repository/maven-public/de/tr7zw/item-nbt-api/2.16.1/item-nbt-api-2.16.1.jar",
-      "filename": "item-nbt-api-2.16.1.jar",
-      "sha256": "e10468c15c9a3f9cbe19cc6df8af309fb7ad1002846fbc78b385afaa38ce5bd4",
+      "version": "2.16.2",
+      "url": "https://repo.codemc.io/repository/maven-public/de/tr7zw/item-nbt-api/2.16.2/item-nbt-api-2.16.2.jar",
+      "filename": "item-nbt-api-2.16.2.jar",
+      "sha256": "d61be760024bf858cf132b7a503bb3c56c814ae125a6be948a0805ec91e92777",
       "upstream_checksum_algorithm": "sha1",
-      "upstream_checksum": "d03ff6a8b35a0697d60490344b8e38982b10a3f9",
+      "upstream_checksum": "59e7ba6f185756ac0e7f394ad2c03a0a9f26282d",
       "source_package": "de/tr7zw/changeme/nbtapi",
-      "target_package": "me/TechsCode/UltraPermissions/dependencies/nbt"
+      "target_package": "me/TechsCode/UltraPermissions/dependencies/nbt",
+      "maximum_base_class_major": 52
     }
   ]
 }

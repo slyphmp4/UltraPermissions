@@ -314,6 +314,11 @@ public final class RuntimeProbe extends JavaPlugin {
             () -> new AssertionError("User was not restored after full server restart"));
         Group group = permissions.getGroups().name("compatibility_probe").orElseThrow(
             () -> new AssertionError("Group was not restored after full server restart"));
+        check(permissions.getGroupPaths().name("ProbePathA").orElseThrow().getPriority() == 2
+            && permissions.getGroupPaths().name("ProbePathB").orElseThrow().getPriority() == 1,
+            "custom group path priorities survived restart");
+        check(permissions.getGroups().name("probe_copy").orElseThrow().getActiveInheritedGroups().name("probe_other").isPresent(),
+            "copied inheritance survived restart");
         check(persisted.getActiveGroups().contains(group), "group membership persisted across full JVM restart");
         check("admin".equals(persisted.getPrefix().orElse(null)), "case-only prefix change persisted across restart");
         check(group.getPermissions().stream().anyMatch(p -> "compatibility.allowed".equals(p.getName())),
@@ -362,6 +367,13 @@ public final class RuntimeProbe extends JavaPlugin {
         var second = new me.TechsCode.UltraPermissions.storage.objects.GroupPath("ProbePathB");
         second.setGroupPath(new java.util.ArrayList<>(List.of(other)));
         permissions.getGroupPathStorage().create(second);
+        first.setPriority(2);
+        second.setPriority(1);
+        low.addInheritance(other);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc copyGroup probe_low probe_copy");
+        check(permissions.getGroups().name("probe_copy").orElseThrow().getActiveInheritedGroups().contains(other),
+            "copyGroup includes inherited groups");
+        low.removeInheritance(other);
         User alice = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-alice".getBytes()), "RankAlice", false);
         User bob = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-bob".getBytes()), "RankBob", false);
         alice.addGroup(low); bob.addGroup(low);
@@ -490,6 +502,17 @@ public final class RuntimeProbe extends JavaPlugin {
         ModifiedPermissible permissible = new ModifiedPermissible(player, permissions, permissions.getPermissionLogger());
         check(permissible.hasPermission("compatibility.direct"), "permission grant with real storage");
         check(!permissible.hasPermission("compatibility.denied"), "permission denial with real storage");
+        user.newPermission("compatibility.elapsed").setExpiration(1L).create();
+        check(!permissible.hasPermission("compatibility.elapsed"), "expired grant is ineffective before cleanup");
+        permissions.setToggledPluginsRegistry(new java.util.ArrayList<>(List.of("Ignored", "SECOND")));
+        permissible.hasPermission("ignored.example");
+        permissible.hasPermission("second.example");
+        permissible.hasPermission("visible.example");
+        var logged = java.util.Arrays.stream(permissions.getLoggedPermissionChecks())
+            .map(entry -> entry.getPermission()).toList();
+        check(!logged.contains("ignored.example") && !logged.contains("second.example") && logged.contains("visible.example"),
+            "independent case-insensitive permission log filters");
+        permissions.setToggledPluginsRegistry(new java.util.ArrayList<>());
         java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
         sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);

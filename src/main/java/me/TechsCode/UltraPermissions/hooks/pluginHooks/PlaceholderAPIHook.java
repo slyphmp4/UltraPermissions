@@ -9,7 +9,6 @@ import me.TechsCode.UltraPermissions.CachedPlayerPermissionProvider;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.legacy.Tools;
 import me.TechsCode.UltraPermissions.base.translations.Words;
-import me.TechsCode.UltraPermissions.base.storage.Stored;
 import me.TechsCode.UltraPermissions.hooks.UpermsPlaceholder;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
@@ -65,7 +64,7 @@ public class PlaceholderAPIHook {
                   if (var4[0].equalsIgnoreCase("has") && var4[1].equalsIgnoreCase("group")) {
                      try {
                         Optional var21 = var1.getGroups().name(var4[2]);
-                        if (((User)var3.get()).getGroups().contains(((Group)var21.get()).toStored())) {
+                        if (((User)var3.get()).getActiveGroups().contains(var21.get())) {
                            return "true";
                         }
 
@@ -118,16 +117,12 @@ public class PlaceholderAPIHook {
                   if (var4[0].equalsIgnoreCase("inherits") && var4[1].equalsIgnoreCase("group")) {
                      try {
                         Optional var5 = var1.getGroups().name(var4[2]);
-                        if (((User)var3.get()).getGroups().contains(((Group)var5.get()).toStored())) {
+                        if (((User)var3.get()).getActiveGroups().contains(var5.get())) {
                            return "direct";
                         }
 
-                        for (Stored var7 : ((User)var3.get()).getGroups()) {
-                           for (Stored var9 : ((Group)var7.get().get()).getInheritedGroups()) {
-                              if (((Group)var9.get().get()).equals(var5.get())) {
-                                 return "indirect";
-                              }
-                           }
+                        if (((User)var3.get()).getActiveGroups().getWithRecursiveInherits().contains(var5.get())) {
+                           return "indirect";
                         }
                      } catch (NullPointerException | IndexOutOfBoundsException | NoSuchElementException var12) {
                      }
@@ -200,6 +195,10 @@ public class PlaceholderAPIHook {
             }
          })
          .register();
+   }
+
+   public void clearCache() {
+      this.permissionProvider.clearCache();
    }
 
    /** World-scoped permissions cannot be inferred for an offline player. */

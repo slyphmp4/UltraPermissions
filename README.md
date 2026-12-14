@@ -11,7 +11,7 @@
 
 # UltraPermissions
 
-Manage Minecraft permissions, groups and ranks through commands and the original TechsCode graphical editor. **5.6.20** adds Folia 26.3 compatibility to the existing Paper targets. See the [release notes](docs/releases/5.6.20.md).
+Manage Minecraft permissions, groups and ranks through commands and the original TechsCode graphical editor. **5.6.21** fixes permission expiry, delegation and persistence and updates the bundled libraries. See the [release notes](docs/releases/5.6.21.md).
 
 A configured but unavailable permissions store now stops server/proxy startup with recovery instructions instead of loading old local rights. Independent chat update notices and verified GitHub downloads remain available.
 
@@ -38,7 +38,7 @@ These are application-security and reliability fixes; no claim of absolute safet
 3. To start administration, run **from the console** `upc AddSuperAdmin YourName` after that player has joined and has a registered user record, then open `/uperms`.
 4. For a network or MySQL, follow the [configuration guide](docs/CONFIGURATION.md). Every node must use this security version.
 
-**Minecraft Java Edition: compatibility through 26.3.** One plugin JAR is checked on Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, Folia 26.3 with Java 17, 21 or 25 as appropriate. Earlier server versions and proxy support are described in the [compatibility matrix](docs/COMPATIBILITY.md). Application classes target Java 17; builds use JDK 21. This source tree targets version 5.6.20; check GitHub Releases for the latest published stable version.
+**Minecraft Java Edition: compatibility through 26.3.** One plugin JAR is checked on Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, Folia 26.3 with Java 17, 21 or 25 as appropriate. Earlier server versions and proxy support are described in the [compatibility matrix](docs/COMPATIBILITY.md). Application classes target Java 17; builds use JDK 21. This source tree targets version 5.6.21; check GitHub Releases for the latest published stable version.
 
 ## Commands and permissions
 
@@ -63,7 +63,7 @@ Linux/macOS:
 bash ./gradlew clean build --offline
 ```
 
-On its first run, the Wrapper downloads Gradle 8.14.6 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
+On its first run, the Wrapper downloads Gradle 8.14.9 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
 
 ## CI and component verification
 

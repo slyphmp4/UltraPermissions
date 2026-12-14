@@ -49,6 +49,7 @@ public class GroupPath extends Storable {
       JsonObject var1 = new JsonObject();
       var1.addProperty("name", this.name);
       var1.addProperty("description", this.description);
+      var1.addProperty("priority", this.priority);
       JsonArray var2 = new JsonArray();
       this.groupPath.forEach(var1x -> var2.add(var1x.getKey()));
       var1.add("groupPath", var2);
@@ -61,6 +62,7 @@ public class GroupPath extends Storable {
    public void setState(JsonObject var1, TechPlugin<?> var2) {
       this.name = var1.get("name").getAsString();
       this.description = var1.get("description").getAsString();
+      this.priority = var1.has("priority") ? var1.get("priority").getAsInt() : 0;
       JsonArray var3 = var1.has("groupPath") ? var1.get("groupPath").getAsJsonArray() : new JsonArray();
       ArrayList var4 = new ArrayList();
       var3.forEach(var1x -> {

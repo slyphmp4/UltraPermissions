@@ -254,7 +254,10 @@ public class Group extends Storable implements PermissionHolder {
 
    public void remove() {
       this.mutate(() -> {
-         this.controller.getGroupStorage().getGroups().forEach(var1 -> var1.removeInheritance(this));
+         this.controller.getGroupStorage().getGroups().forEach(group -> {
+            if (group.getInheritedGroups().contains(this.toStored())) group.removeInheritance(this);
+            if (group.getGrantGroups().containsKey(this.toStored())) group.removeGrantGroup(this);
+         });
          this.getUsers().forEach(var1 -> var1.removeGroup(this));
          this.getPermissions().forEach(Permission::remove);
          this.destroy();

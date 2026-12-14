@@ -9,8 +9,6 @@ import org.bukkit.entity.Player;
 
 public abstract class TogglePluginDialog extends UserInput {
    private UltraPermissions plugin;
-   private ArrayList<String> toggledPlugins;
-   private boolean isIn;
    private Player p;
    private static final Phrase TITLE = Phrase.create("togglePluginDialog.title", "Toggle Plugin");
    private static final Phrase SUB_TITLE = Phrase.create("togglePluginDialog.subtitle", "Type in the **Plugin Name**", Colors.GRAY, Colors.YELLOW);
@@ -24,7 +22,6 @@ public abstract class TogglePluginDialog extends UserInput {
    public TogglePluginDialog(Player var1, UltraPermissions var2) {
       super(var1, var2, TITLE.get(), SUB_TITLE.get());
       this.plugin = var2;
-      this.toggledPlugins = var2.getToggledPluginsRegistry();
       this.p = var1;
    }
 
@@ -32,31 +29,20 @@ public abstract class TogglePluginDialog extends UserInput {
 
    @Override
    public boolean onResult(String var1) {
-      this.isIn = false;
-
-      for (String var3 : this.plugin.getToggledPluginsRegistry()) {
-         if (var3.equalsIgnoreCase(var1)) {
-            var1 = var3;
-            this.isIn = true;
-         }
-      }
-
-      if (this.isIn) {
-         this.p.sendMessage(this.plugin.getPrefix() + TOGGLED_INCLUDE.get().replace("%PluginName%", var1));
-         this.toggledPlugins.remove(var1);
-         this.plugin.setToggledPluginsRegistry(this.toggledPlugins);
-         this.plugin.getToggledPluginsRegistry().remove(var1);
-         this.reopen();
-         return true;
+      ArrayList<String> current = new ArrayList<>(this.plugin.getToggledPluginsRegistry());
+      String existing = current.stream().filter(var1::equalsIgnoreCase).findFirst().orElse(null);
+      if (existing != null) {
+         current.removeIf(existing::equalsIgnoreCase);
+         this.plugin.setToggledPluginsRegistry(current);
+         this.p.sendMessage(this.plugin.getPrefix() + TOGGLED_INCLUDE.get().replace("%PluginName%", existing));
       } else {
+         current.add(var1);
+         this.plugin.setToggledPluginsRegistry(current);
          this.p.sendMessage(this.plugin.getPrefix() + TOGGLED_EXCLUDE.get().replace("%PluginName%", var1));
-         this.toggledPlugins.add(var1);
-         this.plugin.setToggledPluginsRegistry(this.toggledPlugins);
-         this.plugin.getToggledPluginsRegistry().add(var1);
          this.plugin.getPermissionLogger().clearManually(this.p, var1);
-         this.reopen();
-         return true;
       }
+      this.reopen();
+      return true;
    }
 
    @Override

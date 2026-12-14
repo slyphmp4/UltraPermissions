@@ -24,7 +24,7 @@ The server downloads, SHA-256 checksums and Java container digests are pinned in
 
 The probe uses synthetic Player/CraftPlayer fixtures. It does not simulate a connected client, every menu interaction, real MySQL TLS negotiation or every optional integration. Vault, PlaceholderAPI, MVdWPlaceholderAPI and NametagEdit remain conditional integrations. Client rendering and the actual Cardboard server require separate manual checks.
 
-Current source version: 5.6.20. Build: Gradle 8.14.6 / JDK 21; application bytecode: Java 17. The compile API remains Spigot 1.21.11, and `api-version: 1.13` remains the API baseline; it is not proof of runtime support on every release.
+Current source version: 5.6.21. Build: Gradle 8.14.9 / JDK 21; application bytecode: Java 17. The compile API remains Spigot 1.21.11, and `api-version: 1.13` remains the API baseline; it is not proof of runtime support on every release.
 
 Configured MySQL failure stops the server/proxy instead of loading old local rights. Each failure boot verifies that existing local permission files are unchanged.
 

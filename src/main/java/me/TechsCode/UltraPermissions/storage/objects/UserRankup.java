@@ -56,7 +56,7 @@ public class UserRankup {
    }
 
    public boolean isExpired() {
-      return !this.isPermanent() && this.getLeftDuration() < 0L;
+      return !this.isPermanent() && this.expiry <= System.currentTimeMillis();
    }
 
    public void remove() {

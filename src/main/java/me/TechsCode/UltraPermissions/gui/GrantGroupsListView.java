@@ -46,7 +46,8 @@ public abstract class GrantGroupsListView extends PageableGUI<Group> {
    }
 
    public void construct(Button var1, Group var2) {
-      long var3 = this.group.getGrantGroups().get(var2.toStored());
+      Long var3 = this.group.getGrantGroups().get(var2.toStored());
+      if (var3 == null) return;
       var1.material(var2.getIcon(), var2.getModelId())
          .name(Animation.wave(var2.getName(), Colors.YELLOW, Colors.WHITE))
          .lore(
@@ -58,7 +59,7 @@ public abstract class GrantGroupsListView extends PageableGUI<Group> {
 
    public Group[] getObjects() {
       GroupList var1 = new GroupList();
-      this.group.getGrantGroups().keySet().stream().filter(var1x -> !var1.contains(var1x.get().get())).forEach(var1x -> var1.add(var1x.get().get()));
+      this.group.getGrantGroups().keySet().forEach(reference -> reference.get().ifPresent(var1::add));
       return var1.toArray(new Group[0]);
    }
 

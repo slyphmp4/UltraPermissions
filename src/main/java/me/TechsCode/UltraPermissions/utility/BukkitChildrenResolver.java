@@ -1,39 +1,31 @@
 package me.TechsCode.UltraPermissions.utility;
 
+import java.util.ArrayDeque;
 import java.util.HashSet;
-import java.util.Set;
 import org.bukkit.Bukkit;
 import org.bukkit.permissions.Permission;
 
 public class BukkitChildrenResolver {
-   private static BukkitChildrenResolver i;
-   private Set<Permission> permissions = Bukkit.getPluginManager().getPermissions();
+   private static final BukkitChildrenResolver INSTANCE = new BukkitChildrenResolver();
 
    public static BukkitChildrenResolver getInstance() {
-      if (i == null) {
-         i = new BukkitChildrenResolver();
-      }
-
-      return i;
+      return INSTANCE;
    }
 
-   public BukkitChildrenResolver() {
-      super();
-   }
-
-   public HashSet<String> retrieveChildPermissions(String var1) {
-      Permission var2 = Bukkit.getServer().getPluginManager().getPermission(var1);
-      if (var2 == null) {
-         return new HashSet<>();
+   public HashSet<String> retrieveChildPermissions(String name) {
+      HashSet<String> children = new HashSet<>();
+      ArrayDeque<String> pending = new ArrayDeque<>();
+      pending.add(name);
+      var manager = Bukkit.getPluginManager();
+      while (!pending.isEmpty()) {
+         Permission node = manager.getPermission(pending.removeFirst());
+         if (node == null) continue;
+         node.getChildren().forEach((child, granted) -> {
+            if (Boolean.TRUE.equals(granted) && !name.equalsIgnoreCase(child) && children.add(child)) {
+               pending.addLast(child);
+            }
+         });
       }
-
-      HashSet var3 = new HashSet();
-      var2.getChildren().forEach((var2x, var3x) -> {
-         if (var3x != null && var3x) {
-            var3.add(var2x);
-            var3.addAll(this.retrieveChildPermissions(var2x));
-         }
-      });
-      return var3;
+      return children;
    }
 }

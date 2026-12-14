@@ -4,18 +4,18 @@ This project retains the original TechsCode behavior and GUI. Build hardening mu
 
 ## Toolchain
 
-- Wrapper: **Gradle 8.14.6**, a stable maintenance release; its wrapper JAR SHA-256 is `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`.
-- Distribution: `gradle-8.14.6-bin.zip`, SHA-256 `7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24`.
+- Wrapper: **Gradle 8.14.9**, a stable maintenance release; its wrapper JAR SHA-256 is `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`.
+- Distribution: `gradle-8.14.9-bin.zip`, SHA-256 `a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff`.
 - Both values are listed by [Gradle's official release checksums](https://gradle.org/release-checksums/), recorded in `gradle/wrapper/provenance.json`, and checked in CI before executing the wrapper.
 - CI pins **Eclipse Temurin 21.0.13+9** on both Linux and Windows to avoid compiler patch drift. Gradle uses Java 21 toolchains; compilation targets **Java 17** (`--release 17`). The Paper 26.2 compatibility probe runs Java 25 inside a pinned container.
-- Keeping the verified Gradle 8.14.6 wrapper avoids an untested major-version migration. Revisit Gradle 9 only with its upgrade guide, a regenerated/authenticated wrapper JAR, and the full CI matrix.
+- Keeping the verified Gradle 8.14.9 wrapper avoids an untested major-version migration. Revisit Gradle 9 only with its upgrade guide, a regenerated/authenticated wrapper JAR, and the full CI matrix.
 
 ## Offline dependency model
 
 No dynamic/SNAPSHOT version resolution or public Maven repositories are used by the build:
 
 - `compileOnly`: local Spigot/Bungee, Vault, PlaceholderAPI and other integration API JARs under `libs/compile-only/`. They must **not** be packaged into the plugin.
-- `runtimeOnly`: `me.techscode.ultrapermissions:runtime-libraries:5.6.15` from the checked-in local Maven repository. Its contents are included in the production JAR, mostly relocated under `me/TechsCode/UltraPermissions/dependencies/`.
+- `runtimeOnly`: `me.techscode.ultrapermissions:runtime-libraries:5.6.21` from the checked-in local Maven repository. Its contents are included in the production JAR, mostly relocated under `me/TechsCode/UltraPermissions/dependencies/`.
 - `config/dependencies.sha256` pins **all 20 checked-in JARs** (18 API and 2 runtime/compile API artifacts). `verifyBuildInputs` verifies every SHA-256 and rejects missing, extra or duplicate JARs **before `compileJava`**. A negative GitHub Actions test changes one checksum and requires the precompile guard to reject it for exactly the expected reason.
 - `ComponentChecks` independently validates the finished JAR's embedded library bytecode, provided API exclusions, Java target, plugin metadata, API contracts and resources.
 
@@ -26,6 +26,14 @@ An unused, outdated `snakeyaml-1.18.jar` was removed from the compile-only inven
 `config/runtime-components.json` pins each refreshed upstream URL and SHA-256, relocation rules and the historical aggregate used only for unchanged internal subsets. `tools/refresh_runtime_bundle.py` is an explicit maintenance operation, never part of normal builds. The production and compile API JARs now contain identical refreshed bytecode; tests prefer the production runtime classpath. Updated license/NOTICE and Maven metadata are retained.
 
 Apache HttpClient 4.5.14 / HttpCore 4.4.16 remain for the public legacy `HttpGetWithBody` superclass contract; the active updater uses the JDK HTTP client. Kyori/JetBrains internal subsets retain UNKNOWN version status and the exact baseline bytes. Removing or replacing these public/internal compatibility components requires separate evidence.
+
+### 5.6.21 review
+
+The [Gradle 8.14.9 release notes](https://docs.gradle.org/8.14.9/release-notes.html) document the security backports in this patch line. The unchanged Wrapper JAR and new distribution digest match the Gradle release registry. The relocated bundle updates [NBT API](https://github.com/tr7zw/Item-NBT-API/releases/tag/2.16.2), Commons Lang and Error Prone annotations. The immutable input URLs and digests are recorded in the component manifest.
+
+The compile-only set updates Guava to 33.8.0-jre ([advisory](https://github.com/advisories/GHSA-xxph-c9ww-hj94)), JetBrains annotations to 26.1.0, Lombok to 1.18.48 and LuckPerms API to 5.5. Annotation processing stays disabled. The deployment JAR excludes these provided API JARs. The server controls its own Guava version. Spigot, BungeeCord, Authlib and legacy plugin APIs remain pinned as compatibility targets.
+
+The OSV batch query on 2026-12-14 returned no matching advisories for the 27 checked Maven coordinates after the updates. Coverage excludes components without a reliable Maven version, server dependencies and the actual proxy or JDBC installation.
 
 ## Reproducibility and provenance
 

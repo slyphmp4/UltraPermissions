@@ -106,7 +106,7 @@ public class Permission extends Storable {
    }
 
    public boolean isExpired() {
-      return this.expiration != 0L && this.expiration < System.currentTimeMillis();
+      return this.expiration != 0L && this.expiration <= System.currentTimeMillis();
    }
 
    public void copyTo(PermissionHolder var1) {
