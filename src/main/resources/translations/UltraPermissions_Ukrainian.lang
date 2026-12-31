@@ -314,7 +314,7 @@ miscPane.defaultGroupAssign.desc: "Це може бути **незворотна
 miscPane.defaultGroupAssign.saveAction: "**Натисніть Q**, щоб **зберегти** зміни"
 miscPane.defaultGroupAssign.title: "Призначення стандартної групи"
 miscPane.defaultGroupAssign.toggleAction: "Натисніть, щоб **перемкнути**"
-miscPane.defaultPerms.desc: "Зміни набудуть чинності після повторного входу"
+miscPane.defaultPerms.desc: "Зміни набувають чинності одразу"
 miscPane.defaultPerms.disableAction: "Натисніть, щоб **вимкнути** стандартні права"
 miscPane.defaultPerms.enableAction: "Натисніть, щоб **увімкнути** стандартні права"
 miscPane.defaultPerms.explanation: "Рекомендуємо залишати цю функцію **вимкненою**, щоб уникнути побічних ефектів і зберегти повний контроль"

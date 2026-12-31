@@ -2,8 +2,10 @@ package me.TechsCode.UltraPermissions.internal.lookup.checks;
 
 import me.TechsCode.UltraPermissions.base.networking.NServer;
 import me.TechsCode.UltraPermissions.UltraPermissions;
+import me.TechsCode.UltraPermissions.internal.Node;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupOutcome;
+import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
 import org.bukkit.OfflinePlayer;
 
 public class OperatorLookupCheck implements LookupCheck {
@@ -25,13 +27,22 @@ public class OperatorLookupCheck implements LookupCheck {
 
    @Override
    public LookupOutcome perform(String node) {
-      if (!this.offlinePlayer.isOp()) return null;
-      if (!this.plugin.isNegativePermsOverrideEnabled()) return new LookupOutcome(true, "Operator Rights");
+      return prepare(false).perform(node);
+   }
+
+   /** Scope the personal override once when enumerating a player's effective permissions. */
+   public LookupCheck prepare(boolean batch) {
+      if (!this.offlinePlayer.isOp()) return new BlankCheck();
+      if (!this.plugin.isNegativePermsOverrideEnabled()) return node -> new LookupOutcome(true, "Operator Rights");
+      var user = this.plugin.getUsers().uuid(this.offlinePlayer.getUniqueId());
+      if (user.isEmpty()) return new BlankCheck();
       String server = this.plugin.getThisServer().map(NServer::getName).orElse(null);
-      return this.plugin.getUsers().uuid(this.offlinePlayer.getUniqueId()).map(user -> {
-         boolean denied = user.getPermissions().name(node).servers(true, server).worlds(true, this.world)
-            .stream().anyMatch(rule -> !rule.isExpired() && !rule.isPositive());
-         return new LookupOutcome(!denied, "Operator Rights");
-      }).orElse(null);
+      var personal = user.get().getPermissions().servers(true, server).worlds(true, this.world);
+      LookupCheck defined = batch ? DefinedPermissionCheck.indexed(personal)
+         : candidate -> DefinedPermissionCheck.evaluate(personal, candidate);
+      return node -> {
+         LookupOutcome rule = PermissionLookup.resolve(new Node(node), defined);
+         return rule.hasSource() && !rule.getResult() ? rule : new LookupOutcome(true, "Operator Rights");
+      };
    }
 }

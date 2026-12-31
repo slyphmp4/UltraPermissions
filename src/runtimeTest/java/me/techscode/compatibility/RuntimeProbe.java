@@ -633,6 +633,7 @@ public final class RuntimeProbe extends JavaPlugin {
         attachment.unsetPermission("compatibility.test.attachment");
         check(!permissible.isPermissionSet("compatibility.test.attachment"), "unsetting attachment removes override");
         attachment.remove();
+        attachmentChildrenAndDefaults(permissible);
         user.newPermission("compatibility.elapsed").setExpiration(1L).create();
         check(!permissible.hasPermission("compatibility.elapsed"), "expired grant is ineffective before cleanup");
         permissions.setToggledPluginsRegistry(new java.util.ArrayList<>(List.of("Ignored", "SECOND")));
@@ -653,6 +654,48 @@ public final class RuntimeProbe extends JavaPlugin {
         java.lang.reflect.Field field = Class.forName(craftPackage + ".entity.CraftHumanEntity").getDeclaredField("perm");
         field.setAccessible(true);
         check(field.get(craftPlayer) == permissible, "actual CraftPlayer permission field injection");
+    }
+
+    private void attachmentChildrenAndDefaults(ModifiedPermissible permissible) {
+        var registry = Bukkit.getPluginManager();
+        boolean defaults = permissions.isDefaultPermissionsEnabled();
+        var parent = new org.bukkit.permissions.Permission("compatibility.test.parent",
+            org.bukkit.permissions.PermissionDefault.FALSE,
+            Map.of("compatibility.test.granted", true, "compatibility.test.refused", false));
+        var standard = new org.bukkit.permissions.Permission("compatibility.test.standard",
+            org.bukkit.permissions.PermissionDefault.TRUE);
+        registry.addPermission(parent);
+        registry.addPermission(standard);
+        try {
+            permissions.setDefaultPermissions(true);
+            check(permissible.hasPermission(standard), "enabling defaults reaches existing players");
+            permissions.setDefaultPermissions(false);
+            check(!permissible.hasPermission(standard), "disabling defaults reaches existing players");
+            var inherited = permissible.addAttachment(this, parent.getName(), true);
+            check(permissible.hasPermission("compatibility.test.granted")
+                && permissible.isPermissionSet("compatibility.test.refused") && !permissible.hasPermission("compatibility.test.refused"),
+                "attached parent propagates positive and negative child flags");
+            inherited.setPermission(parent, false);
+            check(!permissible.hasPermission("compatibility.test.granted") && permissible.hasPermission("compatibility.test.refused"),
+                "Bukkit attachment child flags invert with the parent");
+            permissible.clearPermissions();
+            permissible.recalculatePermissions();
+            check(permissible.getEffectivePermissions().stream().anyMatch(value -> value.getAttachment() == inherited
+                && value.getPermission().equals("compatibility.test.refused") && value.getValue()),
+                "recalculation preserves attachments and exposes child origin");
+            var direct = permissible.addAttachment(this, "compatibility.test.refused", false);
+            check(!permissible.hasPermission("compatibility.test.refused"), "a conflicting attachment denial wins");
+            direct.setRemovalCallback(removed -> { throw new IllegalStateException("simulated owner callback failure"); });
+            permissible.addAttachment(this, "compatibility.test.after", true);
+            permissible.removeAttachments(this);
+            check(!permissible.isPermissionSet("compatibility.test.after")
+                && !permissible.isPermissionSet("compatibility.test.granted") && !inherited.remove(),
+                "removal cleans every attachment even when a plugin callback fails");
+        } finally {
+            permissions.setDefaultPermissions(defaults);
+            registry.removePermission(parent);
+            registry.removePermission(standard);
+        }
     }
 
     private void check(boolean condition, String message) {

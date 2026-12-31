@@ -878,6 +878,32 @@ public final class SecurityChecks {
         plugin.negativeOverride = true;
         check(!vault.playerHas("nether", renamed, "test.use") && vault.playerHas("world", renamed, "test.use"),
             "negative OP override uses the requested world");
+        user.newPermission("-test.restricted.*").setWorld("nether").create();
+        user.newPermission("test.restricted.exempt").create();
+        user.newPermission("-test.restricted.expired").setExpiration(1L).create();
+        user.newPermission("-test.old.*").setExpiration(1L).create();
+        vault.clearCache();
+        check(!vault.playerHas("nether", renamed, "TEST.Restricted.action")
+            && vault.playerHas("world", renamed, "test.restricted.action")
+            && vault.playerHas("nether", renamed, "test.restricted.exempt")
+            && vault.playerHas("nether", renamed, "test.old.action"),
+            "OP overrides respect scoped personal wildcards, exact exceptions and expiry");
+        var overrides = new CachedPlayerPermissionProvider(plugin);
+        var candidates = List.of("test.use", "test.restricted.exempt", "TEST.Restricted.action",
+            "test.restricted.expired", "test.old.action", "vip.use", "base.build", "unknown.node");
+        var noAttachments = new me.TechsCode.UltraPermissions.internal.lookup.checks.BlankCheck();
+        for (boolean op : List.of(true, false)) {
+            plugin.negativeOverride = op;
+            for (String scope : List.of("nether", "world")) {
+                var answers = overrides.lookupAll(renamed, scope, false, noAttachments, candidates);
+                for (String candidate : candidates) {
+                    var single = overrides.lookup(renamed, user.getUuid(), scope, candidate, false, noAttachments);
+                    var batch = answers.get(candidate);
+                    check(single.getResult() == batch.getResult() && java.util.Objects.equals(single.getSource(), batch.getSource()),
+                        "enumeration matches single lookup for " + candidate + " / " + scope + " / op " + op);
+                }
+            }
+        }
         plugin.negativeOverride = false;
         var placeholder = allocate(PlaceholderAPIHook.class);
         set(placeholder, "plugin", plugin);
