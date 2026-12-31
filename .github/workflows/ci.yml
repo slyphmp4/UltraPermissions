@@ -125,12 +125,14 @@ jobs:
       fail-fast: false
       matrix:
         platform: [Paper]
-        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3', '26.4']
+        version: ['1.20.1', '1.20.6', '1.21.11', '26.1.2', '26.2', '26.3', '26.4', '26.4.1']
         include:
           - platform: Folia
             version: '26.3'
           - platform: Cardboard
             version: '26.4'
+          - platform: Cardboard
+            version: '26.4.1'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -169,7 +171,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        paper: ['26.2', '26.3', '26.4']
+        paper: ['26.2', '26.3', '26.4', '26.4.1']
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -50,5 +50,5 @@ output.mkdir(parents=True, exist_ok=True)
 summary = {"status": "passed", "plugin_sha256": plugin_sha, "targets": results, "folia_targets": folia_results,
            "cardboard_targets": cardboard_results}
 (output / "compatibility-verification.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf8")
-(output / "runtime-verification.json").write_text(json.dumps(results["26.4"], indent=2) + "\n", encoding="utf8")
+(output / "runtime-verification.json").write_text(json.dumps(results["26.4.1"], indent=2) + "\n", encoding="utf8")
 print(f"Verified one release JAR on {len(results)} pinned Paper, {len(folia_results)} Folia and {len(cardboard_results)} Cardboard targets.")

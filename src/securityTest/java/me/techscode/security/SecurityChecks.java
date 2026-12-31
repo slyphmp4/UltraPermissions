@@ -1068,13 +1068,15 @@ public final class SecurityChecks {
             {"26.2.build.135-stable", 26, 0}, {"26.2", 26, 0},
             {"26.3.build.253-stable", 26, 0}, {"26.3", 26, 0}, {"26.3-R0.1-SNAPSHOT", 26, 0},
             {"26.4.build.67-alpha", 26, 0}, {"26.4", 26, 0}, {"26.4-R0.1-SNAPSHOT", 26, 0},
-            {"26.4.1.build.1-stable", 26, 1}
+            {"26.4.1.build.94-beta", 26, 1, 4}, {"26.4.1-R0.1-SNAPSHOT", 26, 1, 4},
+            {"26.4.1", 26, 1, 4}, {"26.1.1.build.1-stable", 26, 1, 1}, {"1.21.1", 21, 1, 0}
         }) {
             var release = me.TechsCode.UltraPermissions.base.reflection.utility.MinecraftRelease.parse((String)fixture[0]);
             check(release.feature() == (int)fixture[1], "Minecraft feature branch: " + fixture[0]);
             check(release.patch() == (int)fixture[2], "Minecraft patch excludes Paper build: " + fixture[0]);
+            if (fixture.length > 3) check(release.drop() == (int)fixture[3], "Minecraft drop: " + fixture[0]);
         }
-        groups.add("Minecraft release formats / Paper build suffixes through 26.4");
+        groups.add("Minecraft 1.x and year.drop.hotfix / Paper and Spigot suffixes through 26.4.1");
     }
 
     private static void lifecycleAndTranslationReadiness() throws Exception {
@@ -1655,7 +1657,7 @@ public final class SecurityChecks {
         });
         Server server=proxy(Server.class,(m,a)-> switch(m.getName()) {
             case "getPluginManager" -> manager;
-            case "getName" -> "SecurityFixture"; case "getVersion", "getBukkitVersion" -> "1.21.11-R0.1-SNAPSHOT";
+            case "getName" -> "SecurityFixture"; case "getVersion", "getBukkitVersion" -> "26.4.1-R0.1-SNAPSHOT";
             case "getLogger" -> Logger.getLogger("SecurityFixture"); case "getUnsafe" -> unsafe; case "getItemFactory" -> items;
             case "getOnlinePlayers", "getWorlds" -> List.of();
             case "getRegistry" -> proxy(org.bukkit.Registry.class,(rm,ra)-> rm.getName().equals("iterator") ? Collections.emptyIterator() : DEFAULT);

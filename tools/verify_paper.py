@@ -75,7 +75,7 @@ def main():
         parser.error("This runtime test requires explicit --accept-eula.")
     platform = args.platform
     folia = platform == "Folia"
-    args.version = args.version or ("26.3" if folia else "26.4")
+    args.version = args.version or ("26.3" if folia else "26.4.1")
     targets = targets_for(platform)
     if args.version not in targets:
         parser.error(f"{platform} {args.version} is not pinned.")

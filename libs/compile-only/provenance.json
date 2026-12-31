@@ -1,9 +1,11 @@
 [
   {
-    "file": "libs/compile-only/spigot-api-1.21.11.jar",
-    "url": "https://hub.spigotmc.org/nexus/content/repositories/snapshots/org/spigotmc/spigot-api/1.21.11-R0.1-SNAPSHOT/spigot-api-1.21.11-R0.1-20251231.154832-9.jar",
-    "bytes": 1692840,
-    "sha256": "5d0f35511f69d82e3da6e5a24bc55846490f3f7708b49d835e88ba55ff167d15"
+    "file": "libs/compile-only/spigot-api-26.4.1.jar",
+    "url": "https://hub.spigotmc.org/nexus/content/repositories/snapshots/org/spigotmc/spigot-api/26.4.1-R0.1-SNAPSHOT/spigot-api-26.4.1-R0.1-20261228.025948-4.jar",
+    "bytes": 1735706,
+    "sha256": "4480c048c98f717f106ed45eacb682506e41e0482aafe4255f0c6ce157d975a1",
+    "upstream_checksum_algorithm": "sha1",
+    "upstream_checksum": "2837481e5f0a2b295de8b84a19d35c100c6356b7"
   },
   {
     "file": "libs/compile-only/bungeecord-api-1.21-R0.4.jar",
@@ -105,7 +107,7 @@
     "url": "https://repo.maven.apache.org/maven2/net/md-5/bungeecord-serializer/1.21-R0.4/bungeecord-serializer-1.21-R0.4.jar",
     "sha256": "0552eac3de15c1ed4d3495a8a6016b50f5502cf669b46f0ca4669f9940b85c71",
     "bytes": 43937,
-    "purpose": "Missing provided Spigot 1.21.11 API dependency; not embedded in release JAR",
+    "purpose": "Provided Spigot 26.4.1 API dependency only",
     "sha512_verified": true
   },
   {
@@ -113,7 +115,7 @@
     "url": "https://repo.maven.apache.org/maven2/net/md-5/bungeecord-dialog/1.21-R0.4/bungeecord-dialog-1.21-R0.4.jar",
     "sha256": "f478dd41a852136c93b94b339b310f165f824f85b478ebe3c8081bd21044b87e",
     "bytes": 43912,
-    "purpose": "Missing provided Spigot 1.21.11 API dependency; not embedded in release JAR",
+    "purpose": "Provided Spigot 26.4.1 API dependency only",
     "sha512_verified": true
   }
 ]

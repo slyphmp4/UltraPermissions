@@ -86,9 +86,12 @@ public final class RuntimeProbe extends JavaPlugin {
                 boolean earlyLogin = java.util.Arrays.stream(listeners)
                     .anyMatch(listener -> listener.getPlugin() == permissions.getBootstrap());
                 check(earlyLogin == !modernLogin, "the permission plugin uses the appropriate login lifecycle");
-                if (Bukkit.getBukkitVersion().startsWith("26.4")) {
+                if (release.feature() == 26 && release.drop() == 4) {
+                    if (Bukkit.getBukkitVersion().startsWith("26.4.1")) {
+                        check(release.patch() == 1, "Minecraft 26.4.1 patch is independent of the platform build");
+                    }
                     check(MinecraftVersion.getVersion() == MinecraftVersion.MC26_4,
-                        "the bundled NBT API recognizes the 26.4 server");
+                        "the bundled NBT API recognizes the 26.4 server family");
                 }
                 check(XMaterial.getVersion() == release.feature(), "material mapping matches the actual server release");
                 check(ReflectionUtil.MINOR_VERSION == release.feature() && ReflectionUtil.PATCH_VERSION == release.patch(),

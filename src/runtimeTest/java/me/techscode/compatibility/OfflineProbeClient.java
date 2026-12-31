@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
-/** A minimal Minecraft 26.3/26.4 client for the isolated test container's loopback interface. */
+/** A minimal Minecraft 26.3 through 26.4.1 client for the isolated test server. */
 public final class OfflineProbeClient {
     private static final String HOST = "127.0.0.1";
     private static final int PORT = Integer.getInteger("ultrapermissions.probePort", 25565);
@@ -120,7 +120,7 @@ public final class OfflineProbeClient {
         // Minecraft 26.4 added a clientbound packet before these three play packets.
         int offset = switch (protocol) {
             case 777 -> 0; // 26.3
-            case 778 -> 1; // 26.4
+            case 778, 779 -> 1; // 26.4 and 26.4.1
             default -> throw new IOException("Unsupported loopback protocol " + protocol);
         };
         double x = 0, y = 0, z = 0;
