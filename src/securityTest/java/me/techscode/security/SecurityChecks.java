@@ -98,6 +98,8 @@ public final class SecurityChecks {
         compatibilityHooks();
         vaultGroupPermissions();
         activePermissions();
+        scopedPermissions();
+        separateVisualRegistries();
         inheritanceAndFilters();
         localizationTimeWords();
         localizationPermissionSources();
@@ -105,6 +107,7 @@ public final class SecurityChecks {
         messaging(fixtures.resolve("config-fixture"));
         remoteCatalogue();
         sqlAndPool();
+        storageFormats();
         lifecycleAndTranslationReadiness();
         boundedSync();
         tlsPolicy();
@@ -112,6 +115,7 @@ public final class SecurityChecks {
         persistenceFailureRecovery(fixtures.resolve("persistence-fixture"));
         uiRevocation();
         stableHeadProfiles();
+        dependencyCompatibility();
         serializedItems();
         removedCapabilities();
         updaterChecks();
@@ -156,6 +160,35 @@ public final class SecurityChecks {
         check(first.equals(identity.invoke(null, firstSkin)),
             "cache eviction does not change the deterministic skin identity");
         groups.add("GUI head profiles: stable IDs, cache reuse, skin change and bounded eviction");
+    }
+
+    private static void dependencyCompatibility() throws Exception {
+        var uri = URI.create("https://example.invalid/fixture");
+        var request = new me.TechsCode.UltraPermissions.base.update.customRequests.HttpGetWithBody(uri);
+        org.apache.http.client.methods.HttpEntityEnclosingRequestBase base = request;
+        base.addHeader("Accept", "application/json");
+        base.setEntity(new org.apache.http.entity.StringEntity("fixture", StandardCharsets.UTF_8));
+        check(base.getURI().equals(uri) && base.getMethod().equals("GET") && base.getRequestLine().getMethod().equals("GET"),
+            "legacy GET still exposes the original request superclass and request line");
+        check("fixture".equals(org.apache.http.util.EntityUtils.toString(base.getEntity()))
+            && "application/json".equals(base.getFirstHeader("Accept").getValue()), "legacy GET headers and body still work");
+        var profile = me.TechsCode.UltraPermissions.base.item.CustomItem.class.getDeclaredMethod("authlibHeadProfile", String.class);
+        profile.setAccessible(true);
+        var texture = me.TechsCode.UltraPermissions.base.legacy.SkinTexture.class
+            .getDeclaredMethod("fromProfile", com.mojang.authlib.GameProfile.class);
+        texture.setAccessible(true);
+        String url = "https://textures.minecraft.net/texture/" + "ab".repeat(32);
+        var decoded = (me.TechsCode.UltraPermissions.base.legacy.SkinTexture)texture.invoke(null, profile.invoke(null, url));
+        check(decoded != null && url.equals(decoded.getUrl()), "immutable Authlib profile round trip");
+        for (String invalid : List.of("invalid", "{}", " ".repeat(65537), "{\"textures\": {\"SKIN\": {}}}")) {
+            check(me.TechsCode.UltraPermissions.base.legacy.SkinTexture.fromBase64(invalid) == null, "incomplete skin data ignored");
+        }
+        var player = new User(UUID.randomUUID(), "Fixture", false, Map.of(), null, null, null);
+        JsonObject state = player.getState();
+        state.addProperty("skull", "damaged");
+        player.setState(state, allocate(TestPlugin.class));
+        check(player.getSkinTexture().isEmpty() && "Fixture".equals(player.getName()), "broken optional skin does not lose a user");
+        groups.add("Dependency compatibility / legacy request API / Authlib records / damaged skin data");
     }
 
     private static void remoteCatalogue() throws Exception {
@@ -221,6 +254,14 @@ public final class SecurityChecks {
         check(scheduler.syncCalls == 3 && storage.synchronizations == 0, "database state not applied on worker");
         scheduler.jobs.remove().run();
         check(storage.synchronizations == 1, "database state applied on main-thread scheduler");
+        SyncBudget saturated = new SyncBudget();
+        ArrayDeque<Runnable> full = new ArrayDeque<>();
+        for (int i = 0; i < 64; i++) saturated.submit(full::add, "burst-" + i, () -> {});
+        for (int i = 0; i < 200; i++) storage.syncFromDatabase("different-" + i);
+        check(scheduler.jobs.size() == 1, "overflow coalesces into one delayed full refresh");
+        while (!full.isEmpty()) full.remove().run();
+        for (int i = 0; i < 3; i++) scheduler.jobs.remove().run();
+        check(scheduler.jobs.isEmpty() && storage.synchronizations == 2, "overflow refresh applies after the budget recovers");
 
         AtomicBoolean closed = new AtomicBoolean();
         URLConnection connection = new URLConnection(new URL("https://example.invalid")) {
@@ -593,6 +634,36 @@ public final class SecurityChecks {
         groups.add("Localization: Russian/Ukrainian plural forms for 1/2/5/11/21/24 days, hours, minutes, seconds");
     }
 
+    private static void separateVisualRegistries() throws Exception {
+        TestPlugin plugin = allocate(TestPlugin.class);
+        var registry = allocate(me.TechsCode.UltraPermissions.base.registry.Registry.class);
+        var local = new me.TechsCode.UltraPermissions.base.registry.RegistryStorage(plugin, MemoryBackend.class);
+        var global = new me.TechsCode.UltraPermissions.base.registry.RegistryStorage(plugin, MemoryBackend.class);
+        set(registry, "plugin", plugin);
+        set(registry, "local", local);
+        var type = me.TechsCode.UltraPermissions.visual.VisualRegistry.class;
+        var chat = me.TechsCode.UltraPermissions.visual.VisualType.CHAT;
+        var only = registry.register(type);
+        check(!only.hasGlobal() && only.globalPreferred() == only.local(), "local registry without a connection");
+        only.local().setFormat(chat, "local");
+        set(registry, "global", global);
+        var pair = registry.register(type);
+        var toggle = new me.TechsCode.UltraPermissions.base.registry.SwitchableBiRegistry<>(pair);
+        check(toggle.local() != toggle.global() && toggle.get() == toggle.global(), "independent global and local instances");
+        check("local".equals(toggle.local().getFormat(chat)) && !"local".equals(toggle.get().getFormat(chat)),
+            "local state does not become the global default");
+        toggle.get().setFormat(chat, "network");
+        toggle.switchToLocal();
+        check("local".equals(toggle.get().getFormat(chat)), "switching immediately selects the existing local format");
+        toggle.get().setFormat(chat, "local-2");
+        var reload = new me.TechsCode.UltraPermissions.base.registry.SwitchableBiRegistry<>(
+            registry.register(new me.TechsCode.UltraPermissions.visual.VisualRegistry()));
+        check(reload.get() == reload.local() && "local-2".equals(reload.get().getFormat(chat)), "persist local selection");
+        reload.switchToGlobal();
+        check("network".equals(reload.get().getFormat(chat)), "global state survives local edits and registration");
+        groups.add("Visual settings: separate file and SQL entries, switch and reload");
+    }
+
     public static final class MemoryBackend extends PersistenceBackend {
         public MemoryBackend(TechPlugin<?> plugin, String name) { super(); }
     }
@@ -740,6 +811,142 @@ public final class SecurityChecks {
         events.onChange(old, timed);
         check(plugin.scheduler.jobs.size() == 1, "server change emits exactly one event");
         groups.add("Expiration before maintenance / PlaceholderAPI invalidation / bounded delegation / stale grant targets / server event");
+    }
+
+    private static void scopedPermissions() throws Exception {
+        TestPlugin plugin = allocate(TestPlugin.class);
+        plugin.users = new UserList();
+        plugin.scheduler = new TestScheduler();
+        var groupsStore = new me.TechsCode.UltraPermissions.storage.GroupStorage(plugin, MemoryBackend.class);
+        var nodes = new me.TechsCode.UltraPermissions.storage.PermissionStorage(plugin, MemoryBackend.class);
+        set(plugin, "groupStorage", groupsStore);
+        set(plugin, "permissionStorage", nodes);
+        var user = plugin.registerUser(UUID.randomUUID(), "Player", false);
+        user.onMount(plugin);
+        var other = plugin.registerUser(UUID.randomUUID(), "Previous", false);
+        other.onMount(plugin);
+        var vault = new VaultPermissionHook(plugin);
+        OfflinePlayer renamed = proxy(OfflinePlayer.class, (method,args) -> switch (method.getName()) {
+            case "getUniqueId" -> user.getUuid();
+            case "getName" -> other.getName();
+            case "isOp" -> plugin.negativeOverride;
+            default -> DEFAULT;
+        });
+        var global = groupsStore.newGroup("base").create();
+        var scoped = groupsStore.newGroup("vip_one").setWorld("nether").setPriority(1).create();
+        var lower = groupsStore.newGroup("other").setPriority(5).create();
+        scoped.addInheritance(global);
+        global.newPermission("base.build").create();
+        scoped.newPermission("-vip.use").create();
+        lower.newPermission("vip.use").create();
+        user.addGroup(scoped);
+        user.addGroup(lower);
+        check(vault.groupHas("nether", "vip_one", "base.build"), "scoped group can inherit a global rule");
+        check(!vault.groupHas("world", "vip_one", "base.build"), "scoped group is invisible outside its world");
+        check(!vault.playerHas("nether", renamed, "vip.use") && vault.playerHas("world", renamed, "vip.use"),
+            "a higher priority group wins even when the lower priority rule was created last");
+        check("vip_one".equals(vault.getPrimaryGroup("nether", renamed))
+            && Arrays.equals(vault.getPlayerGroups((String)null, renamed), new String[]{"other"}),
+            "Vault UUID and null world have consistent group scope");
+        lower.addInheritance(scoped);
+        check(!vault.groupHas("world", "other", "base.build") && !vault.playerHas("world", renamed, "base.build"),
+            "incompatible intermediate role cannot leak a global ancestor");
+        lower.setWorld("nether");
+        check(vault.groupHas("nether", "other", "base.build"), "persisted link reactivates when scopes match");
+        lower.setWorld(null);
+        check(vault.playerRemoveGroup("nether", renamed, "vip_one") && !user.getActiveGroups().contains(scoped),
+            "Vault removes membership by UUID rather than reused player name");
+        long deadline = System.currentTimeMillis() + 60000L;
+        user.addGroup(scoped, deadline);
+        var stale = user.getRankups().stream().filter(r -> r.getGroup().equals(scoped.toStored())).findFirst().orElseThrow();
+        check(vault.playerAddGroup("nether", renamed, "vip_one") && user.getGroupExpiry(scoped.toStored()) == deadline,
+            "repeat membership add keeps the existing deadline");
+        user.addGroup(scoped, deadline + 1000L);
+        stale.remove();
+        check(user.getGroupExpiry(scoped.toStored()) == deadline + 1000L, "stale timer cannot remove a renewed membership");
+        check(vault.playerAdd((String)null, renamed, "test.use") && vault.playerAdd("nether", renamed, "test.use")
+            && vault.playerAdd("nether", renamed, "test.use"), "Vault UUID-scoped grants work without a matching name");
+        check(other.getPermissions().isEmpty() && user.getPermissions().name("test.use").size() == 2,
+            "idempotent grants target the right account");
+        check(vault.playerRemove("nether", renamed, "test.use")
+            && user.getPermissions().name("test.use").get(0).getWorld().isEmpty(), "scoped removal preserves the global rule");
+        check(!vault.playerRemove("nether", renamed, "test.use"), "missing scope is not reported as a successful removal");
+        user.newPermission("-test.use").setWorld("nether").create();
+        vault.clearCache();
+        check(!vault.playerHas("nether", renamed, "test.use") && vault.playerHas("world", renamed, "test.use"),
+            "a direct denial wins a same-user tie only in its scope");
+        plugin.negativeOverride = true;
+        check(!vault.playerHas("nether", renamed, "test.use") && vault.playerHas("world", renamed, "test.use"),
+            "negative OP override uses the requested world");
+        plugin.negativeOverride = false;
+        var placeholder = allocate(PlaceholderAPIHook.class);
+        set(placeholder, "plugin", plugin);
+        set(placeholder, "permissionProvider", new CachedPlayerPermissionProvider(plugin));
+        var resolve = PlaceholderAPIHook.class.getDeclaredMethod("resolve", OfflinePlayer.class, String.class);
+        resolve.setAccessible(true);
+        World nether = proxy(World.class, (method,args) -> method.getName().equals("getName") ? "nether" : DEFAULT);
+        Player online = proxy(Player.class, (method,args) -> method.getName().equals("getWorld") ? nether : DEFAULT);
+        OfflinePlayer context = proxy(OfflinePlayer.class, (method,args) -> switch (method.getName()) {
+            case "getUniqueId" -> user.getUuid();
+            case "getPlayer" -> online;
+            default -> DEFAULT;
+        });
+        user.newPermission("vip.some_test").create();
+        user.newPermission("private.timer_one").setWorld("nether").create();
+        user.newPermission("old.timer").setExpiration(1L).create();
+        other.setPlayerName("User_One");
+        other.newPermission("node.with_suffix").create();
+        check("true".equals(resolve.invoke(placeholder, context, "has_group_vip_one"))
+            && "false".equals(resolve.invoke(placeholder, renamed, "has_group_vip_one")), "group underscore and offline scope");
+        check("indirect".equals(resolve.invoke(placeholder, context, "inherits_group_base"))
+            && "direct".equals(resolve.invoke(placeholder, context, "inherits_group_vip_one")), "placeholder membership kind");
+        check("true".equals(resolve.invoke(placeholder, renamed, "has_permission_vip.some_test"))
+            && "false".equals(resolve.invoke(placeholder, context, "has_permission_test.use")), "placeholder uses shared permission precedence");
+        check("".equals(resolve.invoke(placeholder, renamed, "permission_timer_private.timer_one"))
+            && "".equals(resolve.invoke(placeholder, context, "permission_timer_old.timer")), "unavailable and expired timers are blank");
+        check(!"".equals(resolve.invoke(placeholder, context, "User_One_permission_timer_detailed_node.with_suffix")),
+            "named player and node with underscores");
+        check("".equals(resolve.invoke(placeholder, context, "rank_timer_base"))
+            && !"".equals(resolve.invoke(placeholder, context, "rank_timer_detailed_vip_one")), "unassigned rank is not permanent");
+        user.setPrefix(null);
+        scoped.setPrefix("VIP");
+        lower.setPrefix("Local");
+        var chat = new VaultChatHook(vault, plugin);
+        check("VIP".equals(chat.getPlayerPrefix("nether", renamed))
+            && "Local".equals(chat.getPlayerPrefix("world", "pLaYeR")), "Vault Chat resolves current scope and UUID");
+        user.newPermission("test.limit.5").create();
+        user.newPermission("test.limit.15").setWorld("nether").create();
+        user.newPermission("test.limit.50").setExpiration(1L).create();
+        user.newPermission("-test.limit.100").create();
+        user.newPermission("test.limit.invalid").create();
+        check(chat.getPlayerInfoInteger("world", renamed, "test.limit", 13) == 5
+            && chat.getPlayerInfoInteger("nether", renamed, "test.limit", 13) == 15, "Vault numeric suffix, scope, expiry and sign");
+        check(chat.getPlayerInfoBoolean("world", "unknown", "flag", true)
+            && chat.getGroupInfoDouble("world", "unknown", "value", 8.5) == 8.5
+            && "ok".equals(chat.getPlayerInfoString("world", "unknown", "key", "ok")), "Vault metadata defaults");
+        groups.add("Vault Chat and PlaceholderAPI: scoped metadata, offline players, timers and underscores");
+        scoped.setDamage(7);
+        scoped.setModelId(18);
+        scoped.setFormat("custom");
+        scoped.addGrantGroup(lower, 15L);
+        JsonObject source = scoped.getState();
+        var copied = scoped.createCopy();
+        check(copied.getState().equals(source), "group copy preserves icon model, damage, format and grants");
+        var detached = new me.TechsCode.UltraPermissions.storage.objects.Group(source);
+        detached.onMount(plugin);
+        check(detached.getActiveInheritedGroups().contains(global) && detached.getGrantGroups().containsKey(lower.toStored()),
+            "detached group resolves inheritance and grants after mount");
+        source.remove("modelId");
+        var old = source.deepCopy();
+        detached.setState(source, plugin);
+        check(old.equals(source) && detached.getDamage() == 7 && detached.getModelId() == 0,
+            "missing legacy model ID does not overwrite damage or mutate the source");
+        var longKey = UUID.randomUUID().toString();
+        copied.setKey(longKey);
+        groupsStore.create(copied);
+        var owner = me.TechsCode.UltraPermissions.storage.objects.Holder.fromKey(new JsonPrimitive(longKey), plugin);
+        check(owner.isGroup() && owner.get().orElseThrow() == copied, "historical long group key survives loading");
+        groups.add("Permission priorities, scope-aware inheritance, UUID Vault writes, repeated grants and stored group copies");
     }
 
     private static void vaultGroupPermissions() throws Exception {
@@ -994,6 +1201,27 @@ public final class SecurityChecks {
         check(SecureMessaging.load(fixture.toFile(), false, ignored -> {}) == null, "new installation defaults disabled");
         check(Files.readString(fixture.resolve("security.properties")).contains("messaging-enabled=false"), "local key generated without enabling transport");
         groups.add("H-01 authenticated channel / replay / spoof / bounds / policy / backend listener");
+    }
+
+    private static void storageFormats() throws Exception {
+        Class<?> codec = Class.forName("me.TechsCode.UltraPermissions.base.storage.implementations.StorageCodec");
+        var decode = codec.getDeclaredMethod("decode", String.class);
+        var bytes = codec.getDeclaredMethod("decode", byte[].class);
+        decode.setAccessible(true);
+        bytes.setAccessible(true);
+        String text = "{\"user\":\"Игрок\",\"expires\":2140000000000}";
+        JsonObject state = new Gson().fromJson(text, JsonObject.class);
+        String hex = java.util.HexFormat.of().formatHex(text.getBytes(StandardCharsets.UTF_8));
+        for (String value : List.of(text, hex, Base64.getEncoder().encodeToString(text.getBytes(StandardCharsets.UTF_8)),
+                Base64.getEncoder().encodeToString(hex.getBytes(StandardCharsets.UTF_8)))) {
+            check(state.equals(decode.invoke(null, value)), "preserve raw, base64, hex and wrapped-hex storage rows");
+            check(state.equals(bytes.invoke(null, (Object)value.getBytes(StandardCharsets.UTF_8))), "same SQL and local row decoding");
+        }
+        throwsType(java.lang.reflect.InvocationTargetException.class,
+            () -> bytes.invoke(null, (Object)new byte[]{(byte)0xff}), "invalid UTF-8 rejected");
+        throwsType(java.lang.reflect.InvocationTargetException.class,
+            () -> decode.invoke(null, "[".repeat(34) + "]".repeat(34)), "deeply nested row rejected");
+        groups.add("Storage formats and bounds: file and SQL, raw JSON, Base64, hex, Unicode and malformed rows");
     }
 
     private static void sqlAndPool() throws Exception {
@@ -1539,7 +1767,8 @@ public final class SecurityChecks {
     }
     public static class TestPlugin extends UltraPermissions {
         @Override public boolean isDefaultPermissionsEnabled(){return false;}
-        @Override public boolean isNegativePermsOverrideEnabled(){return false;}
+        boolean negativeOverride;
+        @Override public boolean isNegativePermsOverrideEnabled(){return negativeOverride;}
         UserList users; TestScheduler scheduler; TestManager manager; SpigotMessagingService messaging; List<String> logs;
         me.TechsCode.UltraPermissions.base.networking.NServer currentServer;
         public TestPlugin(){super(null);}

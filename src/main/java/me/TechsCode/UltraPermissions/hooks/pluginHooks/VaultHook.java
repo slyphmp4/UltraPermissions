@@ -23,12 +23,18 @@ public class VaultHook {
    public void hook() {
       ServicesManager var1 = this.plugin.getBootstrap().getServer().getServicesManager();
       var1.register(Permission.class, this.permissionHook, (Plugin)this.plugin.getBootstrap(), ServicePriority.High);
-      var1.register(Chat.class, this.vaultChatHook, (Plugin)this.plugin.getBootstrap(), ServicePriority.High);
+      try {
+         var1.register(Chat.class, this.vaultChatHook, (Plugin)this.plugin.getBootstrap(), ServicePriority.High);
+      } catch (RuntimeException | LinkageError failure) {
+         var1.unregister(Permission.class, this.permissionHook);
+         throw failure;
+      }
    }
 
    public void unhook() {
       ServicesManager var1 = this.plugin.getBootstrap().getServer().getServicesManager();
       var1.unregister(Permission.class, this.permissionHook);
+      var1.unregister(Chat.class, this.vaultChatHook);
    }
 
    public void clearCache() {

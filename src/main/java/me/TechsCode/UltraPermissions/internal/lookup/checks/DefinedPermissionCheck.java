@@ -13,31 +13,28 @@ public abstract class DefinedPermissionCheck implements LookupCheck {
    }
 
    @Override
-   public LookupOutcome perform(String var1) {
-      boolean var2 = false;
-      Permission var3 = null;
-      boolean var4 = false;
-
-      for (Permission var6 : this.definedPermissions) {
-         if (var6.isExpired()) continue;
-         for (String var8 : var6.asNode().getSelfAndContainedPermissions()) {
-            if (var8.equalsIgnoreCase(var1)) {
-               if (var6.isPositive()) {
-                  var4 = false;
-                  var2 = true;
-                  var3 = var6;
-               } else {
-                  if (!var6.getHolder().isGroup()) {
-                     return new LookupOutcome(false, "Negated from -" + var6.getName());
-                  }
-
-                  var4 = true;
-               }
+   public LookupOutcome perform(String candidate) {
+      Permission match = null;
+      for (Permission rule : this.definedPermissions) {
+         if (rule.isExpired()) continue;
+         // Providers supply personal rules, direct groups in priority order, then
+         // inherited groups. Within a holder an explicit denial wins ties.
+         if (match != null && !match.getHolder().equals(rule.getHolder()) && !rule.getHolder().isUser()) continue;
+         for (String node : rule.asNode().getSelfAndContainedPermissions()) {
+            if (!node.equalsIgnoreCase(candidate)) continue;
+            if (match == null || !rule.isPositive() || (!match.getHolder().isUser() && rule.getHolder().isUser())) {
+               match = rule;
             }
+            if (match.getHolder().isUser() && !match.isPositive()) return outcome(match);
+            break;
          }
       }
+      return match == null ? null : outcome(match);
+   }
 
-      return !var4 ? (var2 ? new LookupOutcome(true, "Through Permission '" + var3.getName() + "'") : null) : new LookupOutcome(false, "Negated from -" + var1);
+   private static LookupOutcome outcome(Permission rule) {
+      return rule.isPositive() ? new LookupOutcome(true, "Through Permission '" + rule.getName() + "'")
+         : new LookupOutcome(false, "Negated from -" + rule.getName());
    }
 
    public abstract List<Permission> getDefinedPermissions();

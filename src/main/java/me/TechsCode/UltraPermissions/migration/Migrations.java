@@ -20,9 +20,9 @@ public enum Migrations {
       }
 
       try {
-         return var0.migrationClass.newInstance();
-      } catch (InstantiationException | IllegalAccessException var2) {
-         var2.printStackTrace();
+         return var0.migrationClass.getDeclaredConstructor().newInstance();
+      } catch (ReflectiveOperationException | LinkageError incompatible) {
+         Bukkit.getLogger().warning("UltraPermissions cannot load the optional " + var0.name() + " importer.");
          return null;
       }
    }

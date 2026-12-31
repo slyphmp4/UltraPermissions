@@ -52,7 +52,12 @@ public class GroupStorage extends Storage<Group> {
             String key = UUID.randomUUID().toString().substring(0, 4);
             if (!this.instancesView.containsKey(key)) return this.create(factory.apply(key));
          }
-         return this.create(factory.apply(UUID.randomUUID().toString()));
+         // The persisted holder format distinguishes short group keys from player UUIDs.
+         for (int attempt = 0; attempt < 16; attempt++) {
+            String key = UUID.randomUUID().toString().substring(0, 8);
+            if (!this.instancesView.containsKey(key)) return this.create(factory.apply(key));
+         }
+         throw new IllegalStateException("Could not allocate a unique group key");
       });
    }
 

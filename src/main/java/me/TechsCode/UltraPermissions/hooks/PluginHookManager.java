@@ -29,12 +29,16 @@ public class PluginHookManager implements Listener {
       super();
       this.plugin = var1;
       this.hooks = new HashMap<>();
-      this.hooks.put("NametagEdit", () -> this.nametagEditHook = new NametagEditHook(var1));
-      this.hooks.put("Vault", () -> this.vaultHook = new VaultHook(var1));
-      this.hooks.put("PlaceholderAPI", () -> this.placeholderAPIHook = new PlaceholderAPIHook(var1));
-      this.hooks.put("MVdWPlaceholderAPI", () -> this.mvdwPlaceholderAPIHook = new MvdwPlaceholderAPIHook(var1));
+      this.prepareHooks();
       new HashSet<>(this.hooks.keySet()).forEach(var1x -> this.tryHook(false, var1x));
       Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
+   }
+
+   private void prepareHooks() {
+      if (this.nametagEditHook == null) this.hooks.put("NametagEdit", () -> this.nametagEditHook = new NametagEditHook(this.plugin));
+      if (this.vaultHook == null) this.hooks.put("Vault", () -> this.vaultHook = new VaultHook(this.plugin));
+      if (this.placeholderAPIHook == null) this.hooks.put("PlaceholderAPI", () -> this.placeholderAPIHook = new PlaceholderAPIHook(this.plugin));
+      if (this.mvdwPlaceholderAPIHook == null) this.hooks.put("MVdWPlaceholderAPI", () -> this.mvdwPlaceholderAPIHook = new MvdwPlaceholderAPIHook(this.plugin));
    }
 
    public synchronized void tryHook(boolean var1, String var2) {
@@ -59,28 +63,56 @@ public class PluginHookManager implements Listener {
    }
 
    @EventHandler(priority = EventPriority.MONITOR)
-   public void onUnload(PluginDisableEvent event) {
+   public synchronized void onUnload(PluginDisableEvent event) {
       ChildrenResolver.clearCache();
+      this.disconnect(event.getPlugin().getName());
+      this.prepareHooks();
    }
 
-   public String replacePlaceholders(Player var1, String var2) {
-      if (this.placeholderAPIHook != null) {
-         var2 = this.placeholderAPIHook.replace(var1, var2);
+   private void disconnect(String provider) {
+      try {
+         switch (provider) {
+            case "PlaceholderAPI" -> {
+               PlaceholderAPIHook hook = this.placeholderAPIHook;
+               this.placeholderAPIHook = null;
+               if (hook != null) hook.unhook();
+            }
+            case "Vault" -> {
+               VaultHook hook = this.vaultHook;
+               this.vaultHook = null;
+               if (hook != null) hook.unhook();
+            }
+            case "NametagEdit" -> {
+               NametagEditHook hook = this.nametagEditHook;
+               this.nametagEditHook = null;
+               if (hook != null) hook.unhook();
+            }
+            case "MVdWPlaceholderAPI" -> this.mvdwPlaceholderAPIHook = null;
+         }
+      } catch (RuntimeException | LinkageError failure) {
+         this.plugin.log("Cannot unregister " + provider + " (" + failure.getClass().getSimpleName() + ").");
       }
+   }
 
-      if (this.mvdwPlaceholderAPIHook != null) {
-         var2 = this.mvdwPlaceholderAPIHook.replace(var1, var2);
+   public synchronized void close() {
+      for (String provider : java.util.List.of("PlaceholderAPI", "Vault", "NametagEdit", "MVdWPlaceholderAPI")) {
+         this.disconnect(provider);
       }
+      this.hooks.clear();
+   }
 
-      return var2;
+   public String replacePlaceholders(Player player, String text) {
+      PlaceholderAPIHook placeholder = this.placeholderAPIHook;
+      MvdwPlaceholderAPIHook mvdw = this.mvdwPlaceholderAPIHook;
+      if (placeholder != null) text = placeholder.replace(player, text);
+      if (mvdw != null) text = mvdw.replace(player, text);
+      return text;
    }
 
    public void clearCaches() {
-      if (this.placeholderAPIHook != null) {
-         this.placeholderAPIHook.clearCache();
-      }
-      if (this.vaultHook != null) {
-         this.vaultHook.clearCache();
-      }
+      PlaceholderAPIHook placeholder = this.placeholderAPIHook;
+      VaultHook vault = this.vaultHook;
+      if (placeholder != null) placeholder.clearCache();
+      if (vault != null) vault.clearCache();
    }
 }

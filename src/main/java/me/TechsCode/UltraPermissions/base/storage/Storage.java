@@ -22,6 +22,8 @@ public abstract class Storage<STORABLE extends Storable> {
    private final me.TechsCode.UltraPermissions.base.security.SyncBudget syncBudget = new me.TechsCode.UltraPermissions.base.security.SyncBudget();
    private final Class<STORABLE> storable;
    private long revision;
+   private boolean refreshScheduled;
+   private int consecutiveFailures;
    private StorageImplementation implementation;
    private SyncingAgent syncingAgent;
    protected Map<String, STORABLE> instances;
@@ -97,36 +99,79 @@ public abstract class Storage<STORABLE extends Storable> {
 
    public void syncFromDatabase(String key) {
       if (!me.TechsCode.UltraPermissions.base.security.MessagePolicy.storageKey(key)) return;
-      this.syncBudget.submit(this.plugin.getScheduler()::runAsync, key, () -> {
+      boolean accepted = this.syncBudget.submit(this.plugin.getScheduler()::runAsync, key, () -> {
          long beforeRead = this.plugin.writeModelResult(() -> this.revision);
          this.implementation.read(key, new ReadCallback() {
             @Override
             public void onSuccess(HashMap<String, JsonObject> rows) {
-               Storage.this.plugin.getScheduler().run(() -> Storage.this.applyRefresh(key, rows, beforeRead));
+               Storage.this.plugin.getScheduler().run(() -> {
+                  try {
+                     Storage.this.applyRefresh(key, rows, beforeRead);
+                  } catch (RuntimeException invalid) {
+                     Storage.this.refreshFailed(invalid);
+                  }
+               });
             }
 
             @Override
             public void onFailure(Exception failure) {
-               Storage.this.plugin.log("Could not update Storage Instances of Storage '" + Storage.this.storable.getName() + "' :");
-               Storage.this.plugin.log(failure.getMessage());
+               Storage.this.refreshFailed(failure);
             }
          });
       });
+      // A burst of distinct user changes can exhaust the process-wide budget.
+      // Coalesce overflow into one subsequent authoritative read per table.
+      if (!accepted) this.scheduleRefresh(20L);
+   }
+
+   private synchronized void refreshFailed(Exception failure) {
+      if (this.refreshScheduled) return;
+      this.consecutiveFailures = Math.min(6, this.consecutiveFailures + 1);
+      this.plugin.log("Cannot refresh " + this.getModelName() + " (" + failure.getClass().getSimpleName() + "). Retrying.");
+      this.scheduleRefresh(20L << this.consecutiveFailures);
+   }
+
+   private synchronized void scheduleRefresh(long ticks) {
+      if (this.refreshScheduled) return;
+      this.refreshScheduled = true;
+      try {
+         this.plugin.getScheduler().runTaskLater(() -> {
+            synchronized (Storage.this) {
+               Storage.this.refreshScheduled = false;
+            }
+            this.syncFromDatabase("*");
+         }, ticks);
+      } catch (RuntimeException rejected) {
+         this.refreshScheduled = false;
+         throw rejected;
+      }
    }
 
    private void applyRefresh(String key, Map<String, JsonObject> rows, long beforeRead) {
       this.plugin.writeModel(() -> {
          if (this.revision != beforeRead) {
             // A write or another refresh overlapped the read. Fetch the latest state before applying it.
-            this.syncFromDatabase(key);
+            this.scheduleRefresh(1L);
             return;
          }
 
+         // Validate every changed row before touching a live user, permission or
+         // group. A malformed record must not leave the first half of a refresh applied.
+         Map<String, JsonObject> changed = new HashMap<>();
          for (Entry<String, JsonObject> row : rows.entrySet()) {
+            STORABLE existing = this.instances.get(row.getKey());
+            if (existing != null && existing.getState().equals(row.getValue())) continue;
+            STORABLE candidate = ClassInstanceCreator.create(this.storable);
+            candidate.onMount(this.plugin);
+            candidate.setKey(row.getKey());
+            candidate.setState(row.getValue().deepCopy(), this.plugin);
+            changed.put(row.getKey(), row.getValue());
+         }
+         for (Entry<String, JsonObject> row : changed.entrySet()) {
             STORABLE instance = this.instances.get(row.getKey());
             if (instance == null) {
                this.createInstances(Map.of(row.getKey(), row.getValue()));
-            } else if (!instance.getState().equals(row.getValue())) {
+            } else {
                instance.setState(row.getValue(), this.plugin);
                instance.setLastSyncedState(row.getValue());
             }
@@ -139,6 +184,9 @@ public abstract class Storage<STORABLE extends Storable> {
             this.removeRefreshedRow(key);
          }
 
+         if ("*".equals(key)) {
+            synchronized (this) { this.consecutiveFailures = 0; }
+         }
          this.revision++;
          this.onDataSynchronization();
       });
@@ -156,15 +204,23 @@ public abstract class Storage<STORABLE extends Storable> {
       return this.instances.values();
    }
 
+   public final boolean containsKey(String key) {
+      return this.instancesView.containsKey(key);
+   }
+
+   final STORABLE findByKey(String key) {
+      return this.instancesView.get(key);
+   }
+
    void update(final Storable var1, JsonObject var2) {
       this.revision++;
       JsonObject lastSynced = var1.getLastSyncedState();
       STORABLE previous = null;
       if (lastSynced != null) {
          Storable copy = ClassInstanceCreator.create(this.storable);
-         copy.setState(lastSynced, this.plugin);
-         copy.setKey(var1.getKey());
          copy.onMount(this.plugin);
+         copy.setKey(var1.getKey());
+         copy.setState(lastSynced.deepCopy(), this.plugin);
          previous = (STORABLE)copy;
       }
       final STORABLE beforeChange = previous;

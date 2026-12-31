@@ -1,6 +1,7 @@
 package me.TechsCode.UltraPermissions.visual;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.legacy.task.UpdateEvent;
 import me.TechsCode.UltraPermissions.base.legacy.task.UpdateTime;
@@ -20,10 +21,17 @@ import org.bukkit.plugin.Plugin;
 
 public class VisualManager implements Listener {
    private final UltraPermissions plugin;
-   private final VisualRegistry registry;
+   private final Supplier<VisualRegistry> registry;
+
+   public VisualManager(UltraPermissions plugin) {
+      this(plugin, () -> plugin.getVisualRegistry().get());
+   }
 
    public VisualManager(UltraPermissions var1, VisualRegistry var2) {
-      super();
+      this(var1, () -> var2);
+   }
+
+   private VisualManager(UltraPermissions var1, Supplier<VisualRegistry> var2) {
       this.plugin = var1;
       this.registry = var2;
       Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
@@ -32,32 +40,17 @@ public class VisualManager implements Listener {
    @EventHandler
    public void chat(AsyncPlayerChatEvent var1) {
       if (!MigrationAssistant.isMigrating()) {
-         String var2 = this.registry.getFormat(VisualType.CHAT);
-         Optional var3 = this.plugin.getUsers().uuid(var1.getPlayer().getUniqueId());
-         GroupList var4 = var3.isPresent() ? ((User)var3.get()).getActiveGroups().bestToWorst() : new GroupList();
-
-         boolean var5 = false;
-         boolean var6 = false;
-
-         for (Group var8 : var4) {
-            if (!var6) {
-               String var9 = var8.getFormat();
-               if (var9 != null && var9 != "none") {
-                  var5 = true;
-                  var9 = this.replacePlaceholders(var1.getPlayer(), var9).replace("%", "percent").replace("{Message}", "%2$s");
-                  var1.setFormat(ChatColor.translateAlternateColorCodes('&', Text.hexColor(var9)));
-                  var6 = !var6;
-               }
-            }
-         }
-
-         if (!var5) {
-            if (var2 == null) {
-               return;
-            }
-
-            var2 = this.replacePlaceholders(var1.getPlayer(), var2).replace("%", "percent").replace("{Message}", "%2$s");
-            var1.setFormat(Text.hexColor(var2));
+         Player player = var1.getPlayer();
+         GroupList active = this.plugin.getUsers().uuid(player.getUniqueId())
+            .map(User::getActiveGroups).orElseGet(GroupList::new)
+            .servers(true, this.plugin.getThisServer().map(server -> server.getName()).orElse(null))
+            .worlds(true, player.getWorld().getName()).bestToWorst();
+         String format = active.stream().map(Group::getFormat)
+            .filter(value -> value != null && !"none".equalsIgnoreCase(value))
+            .findFirst().orElseGet(() -> this.registry.get().getFormat(VisualType.CHAT));
+         if (format != null) {
+            String text = this.replacePlaceholders(player, format).replace("%", "%%").replace("{Message}", "%2$s");
+            var1.setFormat(ChatColor.translateAlternateColorCodes('&', Text.hexColor(text)));
          }
       }
    }
@@ -66,7 +59,7 @@ public class VisualManager implements Listener {
    public void update(UpdateEvent var1) {
       if (!MigrationAssistant.isMigrating()) {
          if (var1.getUpdateTime() == UpdateTime.SLOWER) {
-            if (this.registry.getFormat(VisualType.TABLIST) != null || this.registry.getFormat(VisualType.DISPLAY_NAME) != null) {
+            if (this.registry.get().getFormat(VisualType.TABLIST) != null || this.registry.get().getFormat(VisualType.DISPLAY_NAME) != null) {
                for (Player player : Bukkit.getOnlinePlayers()) {
                   this.plugin.runForIfNeeded(player, () -> this.updateNames(player));
                }
@@ -77,8 +70,8 @@ public class VisualManager implements Listener {
 
    private void updateNames(Player player) {
       if (!player.isOnline() || MigrationAssistant.isMigrating()) return;
-      String tabName = this.registry.getFormat(VisualType.TABLIST);
-      String displayName = this.registry.getFormat(VisualType.DISPLAY_NAME);
+      String tabName = this.registry.get().getFormat(VisualType.TABLIST);
+      String displayName = this.registry.get().getFormat(VisualType.DISPLAY_NAME);
       if (tabName != null) player.setPlayerListName(this.replacePlaceholders(player, tabName));
       if (displayName != null) player.setDisplayName(this.replacePlaceholders(player, displayName));
    }

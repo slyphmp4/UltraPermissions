@@ -2,15 +2,12 @@ package me.TechsCode.UltraPermissions.migration;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.Map.Entry;
 import me.TechsCode.UltraPermissions.UltraPermissions;
-import me.TechsCode.UltraPermissions.storage.objects.Group;
 import me.TechsCode.UltraPermissions.storage.objects.PermissionHolder;
-import me.TechsCode.UltraPermissions.storage.objects.User;
 import org.bukkit.Bukkit;
 import ru.tehkode.permissions.PermissionEntity;
 import ru.tehkode.permissions.PermissionGroup;
@@ -33,64 +30,44 @@ public class PermissionsExMigration extends MigrationAssistant {
 
    @Override
    protected void migrate(UltraPermissions var1, Runnable var2) {
-      PermissionManager var3 = PermissionsEx.getPermissionManager();
-      HashMap<String, Group> var4 = new HashMap<>();
-      var3.getGroupList()
-         .forEach(
-            var3x -> {
-               Group var4x = var1.newGroup(var3x.getName())
-                  .setPrefix(var3x.getOwnPrefix())
-                  .setSuffix(var3x.getOwnSuffix())
-                  .setDefault(var3x.isDefault("world") || var3x.getName().equals("default"))
-                  .setPriority(var3x.getRank() + 1)
-                  .create();
-               var1.log("Created Group " + var4x.getName());
-               this.addPermissions(var1, var4x, var3x);
-               var4.put(var3x.getName(), var4x);
-            }
-         );
-      var4.forEach((var3x, var4x) -> {
-         PermissionGroup var5 = var3.getGroup(var3x);
-
-         for (PermissionGroup var7x : var5.getParents()) {
-            if (var4.containsKey(var7x.getName())) {
-               var4x.addInheritance((Group)var4.get(var7x.getName()));
-               var1.log("Added Inherited Group " + var7x.getName() + " to " + var4x.getName());
-            }
+      PermissionManager source = PermissionsEx.getPermissionManager();
+      MigrationData data = new MigrationData(var1);
+      var groups = new java.util.ArrayList<>(source.getGroupList());
+      for (PermissionGroup entity : groups) {
+         var group = data.addGroup(entity.getName(), entity.isDefault("world") || entity.getName().equalsIgnoreCase("default"),
+            entity.getOwnPrefix(), entity.getOwnSuffix(), entity.getRank() + 1);
+         addPermissions(data, group, entity);
+      }
+      for (PermissionGroup entity : groups) {
+         for (PermissionGroup parent : entity.getParents()) {
+            data.group(entity.getName()).addInheritance(data.group(parent.getName()));
          }
-      });
-
-      for (PermissionUser var6 : var3.getUsers()) {
-         UUID var7 = Bukkit.getOfflinePlayer(var6.getName()).getUniqueId();
-         User var8 = var1.registerUser(var7, var6.getName(), false);
-
-         for (PermissionGroup var12 : var6.getGroups()) {
-            if (var4.containsKey(var12.getName())) {
-               var8.addGroup((Group)var4.get(var12.getName()));
-            }
-         }
-
-         var8.setPrefix(var6.getOwnPrefix());
-         var8.setSuffix(var6.getOwnSuffix());
-         var1.log("Added User " + var8.getName());
-         this.addPermissions(var1, var8, var6);
       }
 
+      for (PermissionUser entity : source.getUsers()) {
+         UUID id;
+         try {
+            id = UUID.fromString(entity.getIdentifier());
+         } catch (IllegalArgumentException nameBasedRecord) {
+            id = Bukkit.getOfflinePlayer(entity.getName()).getUniqueId();
+         }
+         var user = data.addUser(id, entity.getName());
+         for (PermissionGroup group : entity.getGroups()) user.addGroup(data.group(group.getName()));
+         user.setPrefix(entity.getOwnPrefix());
+         user.setSuffix(entity.getOwnSuffix());
+         addPermissions(data, user, entity);
+      }
+      data.commit(var1);
       var2.run();
    }
 
-   private void addPermissions(UltraPermissions var1, PermissionHolder var2, PermissionEntity var3) {
-      for (Entry<String, List<String>> var5 : getPermanentPermissions(var3).entrySet()) {
-         String var6 = null;
-         if (var5.getKey() != null && !((String)var5.getKey()).isEmpty()) {
-            var6 = (String)var5.getKey();
-         }
-
-         for (String var8 : var5.getValue()) {
-            if (!var8.isEmpty()) {
-               var2.newPermission(var8).setWorld(var6).create();
-               var1.log("Added Permission " + var8 + " to " + var2.getName());
-            }
+   private static void addPermissions(MigrationData data, PermissionHolder target, PermissionEntity entity) {
+      for (Entry<String, List<String>> entry : getPermanentPermissions(entity).entrySet()) {
+         String world = entry.getKey() == null || entry.getKey().isEmpty() ? null : entry.getKey();
+         for (String value : entry.getValue()) {
+            if (value.isBlank()) continue;
+            boolean positive = !value.startsWith("-");
+            data.addRule(target, positive ? value : value.substring(1), positive, world, null, 0L);
          }
       }
    }

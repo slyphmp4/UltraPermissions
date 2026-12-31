@@ -35,7 +35,7 @@ def command(*args, timeout=180, capture=False):
 
 def verified_download(source, destination):
     request = urllib.request.Request(source["url"], headers={
-        "User-Agent": "UltraPermissions-tests/5.6.21 (https://github.com/slyphmp4/UltraPermissions)"})
+        "User-Agent": "UltraPermissions-tests/5.6.22 (https://github.com/slyphmp4/UltraPermissions)"})
     with urllib.request.urlopen(request, timeout=90) as response:
         data = response.read()
     if hashlib.sha256(data).hexdigest() != source["sha256"]:
@@ -214,8 +214,8 @@ def main():
             if client_log is not None:
                 client_log.close()
                 if sys.exc_info()[0] is not None:
-                    log = (reports / "folia-clients.log").read_text(encoding="utf8", errors="replace")
-                    print("Folia loopback client diagnostics:\n" + log, flush=True)
+                    log = (reports / f"{target_name}-clients.log").read_text(encoding="utf8", errors="replace")
+                    print(f"{platform} loopback client diagnostics:\n" + log, flush=True)
 
     first = run_boot(1)
     if args.performance:

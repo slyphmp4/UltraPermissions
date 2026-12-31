@@ -23,7 +23,7 @@ public class GroupPathArgument extends Argument<GroupPath> {
 
    @Override
    public ArgumentValue<GroupPath> get(String var1) {
-      Optional<GroupPath> var2 = this.plugin.getGroupPaths().name(var1);
+      Optional<GroupPath> var2 = this.plugin.getGroupPaths().name(var1).filter(GroupPath::isEnabled);
       return var2.<ArgumentValue<GroupPath>>map(var1x -> ArgumentValue.of(var1, var1x)).orElseGet(() -> ArgumentValue.empty(var1, this.emptyReason));
    }
 
@@ -34,6 +34,6 @@ public class GroupPathArgument extends Argument<GroupPath> {
 
    @Override
    public List<String> getTabCompletions() {
-      return this.plugin.getGroupPaths().stream().map(GroupPath::getName).collect(Collectors.toList());
+      return this.plugin.getGroupPaths().stream().filter(GroupPath::isEnabled).map(GroupPath::getName).collect(Collectors.toList());
    }
 }

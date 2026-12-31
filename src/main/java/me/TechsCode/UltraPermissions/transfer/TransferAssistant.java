@@ -1,6 +1,9 @@
 package me.TechsCode.UltraPermissions.transfer;
 
+import java.util.concurrent.atomic.AtomicBoolean;
 import me.TechsCode.UltraPermissions.UltraPermissions;
+import me.TechsCode.UltraPermissions.migration.MigrationAssistant;
+import org.bukkit.event.HandlerList;
 import me.TechsCode.UltraPermissions.base.translations.Phrase;
 import me.TechsCode.UltraPermissions.base.visual.Colors;
 import org.bukkit.Bukkit;
@@ -18,23 +21,49 @@ public class TransferAssistant implements Listener {
       "transferAssistant.loginMessage", "Ultra Permissions is currently transferring. Wait until the server is stopped.", Colors.GRAY
    );
 
-   public TransferAssistant(UltraPermissions var1, boolean var2) {
-      super();
-      Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
-      var1.afterDisconnectingPlayers(KICK_MESSAGE.get(), () -> {
-         var1.log("Transferring from " + (var2 ? "File to MySQL" : "MySQL to File"));
-         TransferStorageGroup var2x = new TransferStorageGroup(var1, false);
-         TransferStorageGroup var3 = new TransferStorageGroup(var1, true);
-         TransferStorageGroup var4 = var2 ? var2x : var3;
-         TransferStorageGroup var5 = var2 ? var3 : var2x;
-         var4.copyTo(var5);
-         var1.getScheduler().runTaskTimer(() -> {
-            long var1xx = System.currentTimeMillis() - var5.getLastWrite();
-            if (var1xx > 3000L) {
-               Bukkit.shutdown();
-            }
-         }, 0L, 1200L);
-      });
+   private static final AtomicBoolean ACTIVE = new AtomicBoolean();
+
+   public static boolean isTransferring() {
+      return ACTIVE.get();
+   }
+
+   public TransferAssistant(UltraPermissions plugin, boolean toMySQL) {
+      synchronized (MigrationAssistant.class) {
+         if (MigrationAssistant.isMigrating() || !ACTIVE.compareAndSet(false, true)) {
+            plugin.log("A migration or storage transfer is already in progress.");
+            return;
+         }
+      }
+      try {
+         Bukkit.getPluginManager().registerEvents(this, (Plugin)plugin.getBootstrap());
+         plugin.afterDisconnectingPlayers(KICK_MESSAGE.get(), () -> this.transfer(plugin, toMySQL));
+      } catch (RuntimeException failure) {
+         this.release();
+         throw failure;
+      }
+   }
+
+   private void transfer(UltraPermissions plugin, boolean toMySQL) {
+      try {
+         plugin.log("Transferring from " + (toMySQL ? "File to MySQL" : "MySQL to File"));
+         new TransferStorageGroup(plugin, !toMySQL).copyTo(new TransferStorageGroup(plugin, toMySQL));
+         plugin.log("Verified groups, group paths, users and permissions. Stopping server.");
+         plugin.getScheduler().run(Bukkit::shutdown);
+      } catch (RuntimeException failure) {
+         // Never log row contents, JDBC URLs or credentials.
+         plugin.log("Storage transfer failed (" + failure.getClass().getSimpleName() + "). Check both stores before retrying.");
+         if (me.TechsCode.UltraPermissions.base.storage.implementations.StorageTransfer.requiresRestart(failure)) {
+            plugin.log("Storage rollback could not be confirmed. Stopping server.");
+            plugin.getScheduler().run(Bukkit::shutdown);
+         } else {
+            this.release();
+         }
+      }
+   }
+
+   private void release() {
+      HandlerList.unregisterAll(this);
+      ACTIVE.set(false);
    }
 
    @EventHandler

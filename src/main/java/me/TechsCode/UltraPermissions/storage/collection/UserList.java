@@ -18,7 +18,7 @@ public class UserList extends ArrayList<User> {
    }
 
    public Optional<User> name(String var1) {
-      return this.stream().filter(var1x -> var1x.getName().equalsIgnoreCase(var1)).findFirst();
+      return this.stream().filter(var1x -> var1 != null && var1.equalsIgnoreCase(var1x.getName())).findFirst();
    }
 
    public UserList usersInGroup(Stored<Group> var1) {

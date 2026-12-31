@@ -27,7 +27,8 @@ public class PermissionList extends ArrayList<Permission> {
    }
 
    public PermissionList holder(List<Holder> var1) {
-      return this.stream().filter(var1x -> var1.contains(var1x.getHolder())).collect(Collectors.toCollection(PermissionList::new));
+      Collection<Holder> holders = var1.size() > 4 ? new java.util.HashSet<>(var1) : var1;
+      return this.stream().filter(permission -> holders.contains(permission.getHolder())).collect(Collectors.toCollection(PermissionList::new));
    }
 
    public PermissionList holder(Holder... var1) {

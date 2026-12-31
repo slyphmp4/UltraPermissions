@@ -1,21 +1,16 @@
 package me.TechsCode.UltraPermissions.base.storage.implementations;
 
-import java.nio.charset.StandardCharsets;
 import java.sql.*;
 import java.util.HashMap;
-import java.util.regex.Pattern;
+import java.util.Map;
 import me.TechsCode.UltraPermissions.base.TechPlugin;
 import me.TechsCode.UltraPermissions.base.storage.*;
-import me.TechsCode.UltraPermissions.base.security.SafeJson;
-import me.TechsCode.UltraPermissions.dependencies.commons.codec.binary.Base64;
-import me.TechsCode.UltraPermissions.dependencies.commons.codec.binary.Hex;
 import me.TechsCode.UltraPermissions.dependencies.gson.JsonObject;
 
 public class MySQL extends StorageImplementation {
-   private static final Pattern REGEX_PATTERN = Pattern.compile("^\\p{XDigit}+$");
    private String tableName;
    private static final int QUERY_TIMEOUT_SECONDS = 5;
-   private static final int MAX_VALUE_BYTES = 4194304;
+   private static final int MAX_VALUE_BYTES = StorageCodec.MAX_BYTES;
    private static final int MAX_ROWS = 100000;
    private static final long MAX_TOTAL_VALUE_BYTES = 64L * 1024 * 1024;
 
@@ -24,7 +19,7 @@ public class MySQL extends StorageImplementation {
       this.tableName = plugin.getName() + "_" + model;
       table(); // Fixed application identifiers, never interpolated from message data.
       try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(
-            "CREATE TABLE IF NOT EXISTS " + table() + " (`key` VARCHAR(64) NOT NULL UNIQUE, `value` MEDIUMBLOB)")) {
+            "CREATE TABLE IF NOT EXISTS " + table() + " (`key` VARCHAR(64) NOT NULL UNIQUE, `value` MEDIUMBLOB) ENGINE=InnoDB")) {
          statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
          statement.execute();
       } catch (SQLException failure) {
@@ -62,25 +57,32 @@ public class MySQL extends StorageImplementation {
    @Override
    public void create(String key, JsonObject state, WriteCallback callback) {
       key(key);
-      write("INSERT INTO " + table() + " (`key`,`value`) VALUES (?,?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)",
-            callback, key, jsonToString(state));
+      write(upsert(), callback, key, StorageCodec.encode(state));
    }
 
-   private String jsonToString(JsonObject state) {
-      byte[] bytes = state.toString().getBytes(StandardCharsets.UTF_8);
-      if (bytes.length > MAX_VALUE_BYTES * 3 / 4) throw new IllegalArgumentException("Storage value exceeds limit");
-      return Base64.encodeBase64String(bytes);
+   private String upsert() {
+      return "INSERT INTO " + table() + " (`key`,`value`) VALUES (?,?) ON DUPLICATE KEY UPDATE `value`=VALUES(`value`)";
    }
 
    @Override
    public void read(String key, ReadCallback callback) {
       key(key);
+      HashMap<String, JsonObject> found;
+      try (Connection connection = connection()) {
+         found = rows(connection, key, false);
+      } catch (Exception failure) {
+         callback.onFailure(failure);
+         return;
+      }
+      callback.onSuccess(found);
+   }
+
+   HashMap<String, JsonObject> rows(Connection connection, String key, boolean forUpdate) throws SQLException {
       HashMap<String, JsonObject> rows = new HashMap<>();
       boolean all = key.equals("*");
-      String sql = "SELECT `key`,`value` FROM " + table() + (all ? "" : " WHERE `key`=?") + " LIMIT " + (MAX_ROWS + 1);
-      // Hikari owns the bounded connection wait. Never spin, poll or spawn per-request threads.
-      try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(
-            sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
+      String sql = "SELECT `key`,`value` FROM " + table() + (all ? "" : " WHERE `key`=?")
+         + " LIMIT " + (MAX_ROWS + 1) + (forUpdate ? " FOR UPDATE" : "");
+      try (PreparedStatement statement = connection.prepareStatement(sql, ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY)) {
          statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
          // Connector/J otherwise buffers the complete result set before our limits run.
          statement.setFetchSize(Integer.MIN_VALUE);
@@ -93,17 +95,45 @@ public class MySQL extends StorageImplementation {
                if (value == null || value.length > MAX_VALUE_BYTES) throw new SQLException("Storage value limit exceeded");
                totalBytes += value.length;
                if (totalBytes > MAX_TOTAL_VALUE_BYTES) throw new SQLException("Storage aggregate byte limit exceeded (64 MiB)");
-               String text = new String(value, StandardCharsets.UTF_8);
-               if (Base64.isBase64(text)) text = new String(Base64.decodeBase64(text), StandardCharsets.UTF_8);
-               if (REGEX_PATTERN.matcher(text).matches()) text = new String(Hex.decodeHex(text.toCharArray()), StandardCharsets.UTF_8);
-               rows.put(result.getString("key"), SafeJson.object(text, MAX_VALUE_BYTES));
+               rows.put(result.getString("key"), StorageCodec.decode(value));
             }
          }
-      } catch (Exception failure) {
-         callback.onFailure(failure);
-         return;
       }
-      callback.onSuccess(rows);
+      return rows;
+   }
+
+   void requireTransactionalTable(Connection connection) throws SQLException {
+      try (PreparedStatement check = connection.prepareStatement(
+            "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?")) {
+         check.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+         check.setString(1, this.tableName);
+         try (ResultSet result = check.executeQuery()) {
+            if (!result.next() || !"InnoDB".equalsIgnoreCase(result.getString(1))) {
+               throw new SQLException("Transfer requires transactional InnoDB tables");
+            }
+         }
+      }
+   }
+
+   void replaceRows(Connection connection, Map<String, JsonObject> previous, Map<String, JsonObject> next) throws SQLException {
+      try (PreparedStatement put = connection.prepareStatement(upsert());
+           PreparedStatement remove = connection.prepareStatement("DELETE FROM " + table() + " WHERE `key`=?")) {
+         put.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+         remove.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+         for (Map.Entry<String, JsonObject> row : next.entrySet()) {
+            key(row.getKey());
+            if (row.getValue().equals(previous.get(row.getKey()))) continue;
+            put.setString(1, row.getKey());
+            put.setString(2, StorageCodec.encode(row.getValue()));
+            put.executeUpdate();
+         }
+         for (String id : previous.keySet()) {
+            if (!next.containsKey(id)) {
+               remove.setString(1, id);
+               remove.executeUpdate();
+            }
+         }
+      }
    }
 
    private void write(String sql, WriteCallback callback, String... values) {

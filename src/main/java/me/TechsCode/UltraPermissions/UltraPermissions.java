@@ -107,7 +107,7 @@ public class UltraPermissions extends SpigotTechPlugin implements UltraPermissio
       this.permissionDatabase = new PermissionDatabase(this);
       this.permissionLogger = new PermissionLogger(this);
       this.pluginHookManager = new PluginHookManager(this);
-      new VisualManager(this, this.visualRegistry.get());
+      new VisualManager(this);
       new HeadPreloader(this);
       new MainCommand(this);
       new UPCCommand(this);
@@ -145,6 +145,8 @@ public class UltraPermissions extends SpigotTechPlugin implements UltraPermissio
 
    @Override
    protected void onDisable() {
+      if (this.pluginEvents != null) this.pluginEvents.close();
+      if (this.pluginHookManager != null) this.pluginHookManager.close();
       if (api == this) {
          api = null;
       }

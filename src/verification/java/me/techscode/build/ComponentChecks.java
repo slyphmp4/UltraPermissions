@@ -45,6 +45,13 @@ public final class ComponentChecks {
                 }
             }
             require(!entries.contains("META-INF/49a015d074c141c8"), "Personal purchaser metadata leaked into release");
+            require(entries.contains("org/apache/http/client/methods/HttpEntityEnclosingRequestBase.class"),
+                "Legacy HttpGetWithBody superclass missing");
+            for (String prefix : List.of("org/apache/http/impl/client/", "org/apache/http/impl/conn/",
+                    "org/jetbrains/", "me/TechsCode/UltraPermissions/dependencies/kyori/",
+                    "me/TechsCode/UltraPermissions/dependencies/commons/logging/", "META-INF/versions/")) {
+                require(entries.stream().noneMatch(n -> n.startsWith(prefix)), "Removed dependency leaked into release: " + prefix);
+            }
             for (String name : entries) {
                 if (!name.startsWith("META-INF/services/") || name.endsWith("/")) continue;
                 for (String line : new String(read(jar, name), StandardCharsets.UTF_8).split("\\R")) {

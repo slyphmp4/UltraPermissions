@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 /** A minimal Minecraft 26.3/26.4 client for the isolated test container's loopback interface. */
 public final class OfflineProbeClient {
     private static final String HOST = "127.0.0.1";
-    private static final int PORT = 25565;
+    private static final int PORT = Integer.getInteger("ultrapermissions.probePort", 25565);
     private static final int MAX_PACKET = 8 * 1024 * 1024;
     private static final Pattern PROTOCOL = Pattern.compile("\"protocol\"\\s*:\\s*(\\d+)");
     public static final String FIRST_PLAYER = "FoliaOwnerA";

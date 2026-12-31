@@ -1,16 +1,16 @@
 {
   "26.4": {
-    "build": "26.4.0",
-    "url": "https://github.com/slyphmp4/Cardboard/releases/download/v26.4.0/Cardboard-26.4.0.jar",
-    "sha256": "f94c2ddaaab8b353b2f68a72baddd1817b2c2e40b78f3209871379ef4fbf32d2",
+    "build": "26.4.3",
+    "url": "https://github.com/slyphmp4/Cardboard/releases/download/v26.4.3/Cardboard-26.4.3.jar",
+    "sha256": "d4abeadea26874406c294ef76820ee1c35dc710565e70b3794bbc7e479c0b85e",
     "java": 25,
     "container_image": "eclipse-temurin@sha256:83f4a7fc27df94dcc7b8de04d14cbbba8da14406f921e966969c3b09000aa507",
     "connected_players": true,
     "loader": "0.20.1",
     "fabric_api": {
-      "version": "0.169.3+26.4",
-      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.3+26.4/fabric-api-0.169.3+26.4.jar",
-      "sha256": "53b9c4db99453483854381d6147f1ae4865aed50c348a38c3108765e04cdf926"
+      "version": "0.169.4+26.4",
+      "url": "https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/0.169.4+26.4/fabric-api-0.169.4+26.4.jar",
+      "sha256": "789eaeb483dc47eb26946550e3df675c44051d92f7c5d1658a585e9c5fcc29a7"
     },
     "installer": {
       "url": "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",

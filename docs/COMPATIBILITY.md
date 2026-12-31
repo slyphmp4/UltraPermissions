@@ -32,7 +32,7 @@ All targets use synthetic player fixtures. Paper 26.4, Cardboard 26.4.0 and Foli
 
 On current Paper the plugin uses the join event to avoid disabling connection reconfiguration. Early permission checks remain available for older servers and plugins that register a legacy login listener.
 
-Current source version: 5.6.21. Build: Gradle 8.14.9 / JDK 21; application bytecode: Java 17. The compile API remains Spigot 1.21.11, and `api-version: 1.13` remains the API baseline; it is not proof of runtime support on every release.
+Current source version: 5.6.21. Build: Gradle 9.9.4 / JDK 21; application bytecode: Java 17. The compile API remains Spigot 1.21.11, and `api-version: 1.13` remains the API baseline; it is not proof of runtime support on every release.
 
 Configured MySQL failure stops the server/proxy instead of loading old local rights. Each failure boot verifies that existing local permission files are unchanged.
 

@@ -3,12 +3,13 @@ package me.TechsCode.UltraPermissions.hooks.pluginHooks;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Locale;
+import org.bukkit.OfflinePlayer;
+import me.TechsCode.UltraPermissions.storage.objects.PermissionHolder;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.networking.NServer;
-import me.TechsCode.UltraPermissions.hooks.placeholders.PrefixPlaceholder;
-import me.TechsCode.UltraPermissions.hooks.placeholders.SuffixPlaceholder;
 import me.TechsCode.UltraPermissions.storage.objects.Group;
 import me.TechsCode.UltraPermissions.storage.objects.User;
 import net.milkbowl.vault.chat.Chat;
@@ -16,19 +17,9 @@ import net.milkbowl.vault.permission.Permission;
 
 public class VaultChatHook extends Chat {
    private final UltraPermissions plugin;
-   private volatile CacheSnapshot cache = new CacheSnapshot(Map.of(), Map.of());
+   private volatile Map<String, User> names = Map.of();
    private final AtomicBoolean refreshPending = new AtomicBoolean();
    private final AtomicBoolean refreshDirty = new AtomicBoolean();
-
-   private static final class CacheSnapshot {
-      private final Map<String, String> prefixes;
-      private final Map<String, String> suffixes;
-
-      private CacheSnapshot(Map<String, String> prefixes, Map<String, String> suffixes) {
-         this.prefixes = prefixes;
-         this.suffixes = suffixes;
-      }
-   }
 
    public VaultChatHook(Permission var1, UltraPermissions var2) {
       super(var1);
@@ -46,6 +37,7 @@ public class VaultChatHook extends Chat {
 
    public void clearCache() {
       // Bulk edits coalesce, while a change arriving DURING a rebuild queues one more pass.
+      this.names = Map.of();
       refreshDirty.set(true);
       if (!refreshPending.compareAndSet(false, true)) return;
       try {
@@ -66,151 +58,162 @@ public class VaultChatHook extends Chat {
 
    private Runnable loadInCache() {
       return () -> {
-         Map<String, String> prefixes = new HashMap<>();
-         Map<String, String> suffixes = new HashMap<>();
-         NServer var1 = this.plugin.getThisServer().orElse(null);
-         PrefixPlaceholder prefix = new PrefixPlaceholder();
-         SuffixPlaceholder suffix = new SuffixPlaceholder();
-         this.plugin.getUsers().stream().filter(Objects::nonNull).forEach(var2 -> {
-            String playerName = var2.getName() == null ? "UNDEFINED" : var2.getName();
-            prefixes.put(playerName, prefix.get(var2, var1));
-            suffixes.put(playerName, suffix.get(var2, var1));
-         });
-         this.cache = new CacheSnapshot(Map.copyOf(prefixes), Map.copyOf(suffixes));
+         Map<String, User> updated = new HashMap<>();
+         this.plugin.getUsers().stream().filter(Objects::nonNull).filter(user -> user.getName() != null)
+            .forEach(user -> updated.putIfAbsent(user.getName().toLowerCase(Locale.ROOT), user));
+         this.names = Map.copyOf(updated);
       };
    }
 
-   public String getPlayerPrefix(String var1, String var2) {
-      return this.cache.prefixes.get(var2);
+   private String server() {
+      return this.plugin.getThisServer().map(NServer::getName).orElse(null);
    }
 
-   public void setPlayerPrefix(String var1, String var2, String var3) {
-      Optional<User> var4 = this.user(var2);
-      var4.ifPresent(var1x -> var1x.setPrefix(var3));
+   private Optional<Group> group(String world, String name) {
+      return this.plugin.getGroups().servers(true, this.server()).worlds(true, world).name(name);
    }
 
-   public String getPlayerSuffix(String var1, String var2) {
-      return this.cache.suffixes.get(var2);
+   private Optional<User> byId(OfflinePlayer player) {
+      return player == null ? Optional.empty() : this.plugin.getUsers().uuid(player.getUniqueId());
    }
 
-   public void setPlayerSuffix(String var1, String var2, String var3) {
-      Optional<User> var4 = this.user(var2);
-      var4.ifPresent(var1x -> var1x.setSuffix(var3));
+   private String affix(String world, Optional<User> target, boolean prefix) {
+      if (target.isEmpty()) return null;
+      User user = target.get();
+      return (prefix ? user.getPrefix() : user.getSuffix()).orElseGet(() ->
+         user.getActiveGroups().servers(true, this.server()).worlds(true, world).bestToWorst().stream()
+            .findFirst().flatMap(group -> prefix ? group.getPrefix() : group.getSuffix()).orElse(""));
    }
 
-   public String getGroupPrefix(String var1, String var2) {
-      Optional<Group> var3 = this.group(var2);
-      return var3.<String>map(var0 -> var0.getPrefix().orElse(null)).orElse(null);
+   @Override public String getPlayerPrefix(String world, String name) {
+      return this.affix(world, this.user(name), true);
    }
 
-   public void setGroupPrefix(String var1, String var2, String var3) {
-      Optional<Group> var4 = this.group(var2);
-      var4.ifPresent(var1x -> var1x.setPrefix(var3));
+   @Override public String getPlayerPrefix(String world, OfflinePlayer player) {
+      return this.affix(world, this.byId(player), true);
    }
 
-   public String getGroupSuffix(String var1, String var2) {
-      Optional<Group> var3 = this.group(var2);
-      return var3.<String>map(var0 -> var0.getSuffix().orElse(null)).orElse(null);
+   @Override public void setPlayerPrefix(String world, String name, String prefix) {
+      this.user(name).ifPresent(user -> user.setPrefix(prefix));
    }
 
-   public void setGroupSuffix(String var1, String var2, String var3) {
-      Optional<Group> var4 = this.group(var2);
-      var4.ifPresent(var1x -> var1x.setSuffix(var3));
+   @Override public void setPlayerPrefix(String world, OfflinePlayer player, String prefix) {
+      this.byId(player).ifPresent(user -> user.setPrefix(prefix));
    }
 
-   public int getPlayerInfoInteger(String var1, String var2, String var3, int var4) {
-      Optional<User> var5 = this.user(var2);
-      return var5.<Integer>map(
-            var4x -> var4x.getPermissions()
-               .name(var3)
-               .servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null))
-               .worlds(true, var1)
-               .stream()
-               .filter(me.TechsCode.UltraPermissions.storage.objects.Permission::isPositive)
-               .map(var0 -> var0.getName().split("\\."))
-               .filter(var0 -> var0.length > 1)
-               .mapToInt(var2xx -> this.convertOrDefault(var2xx[var2xx.length - 1], var4))
-               .max()
-               .orElse(var4)
-         )
-         .orElse(var4);
+   @Override public String getPlayerSuffix(String world, String name) {
+      return this.affix(world, this.user(name), false);
    }
 
-   private int convertOrDefault(String var1, int var2) {
-      try {
-         return Integer.parseInt(var1);
-      } catch (NumberFormatException var4) {
-         return var2;
+   @Override public String getPlayerSuffix(String world, OfflinePlayer player) {
+      return this.affix(world, this.byId(player), false);
+   }
+
+   @Override public void setPlayerSuffix(String world, String name, String suffix) {
+      this.user(name).ifPresent(user -> user.setSuffix(suffix));
+   }
+
+   @Override public void setPlayerSuffix(String world, OfflinePlayer player, String suffix) {
+      this.byId(player).ifPresent(user -> user.setSuffix(suffix));
+   }
+
+   @Override public String getGroupPrefix(String world, String name) {
+      return this.group(world, name).flatMap(Group::getPrefix).orElse(null);
+   }
+
+   @Override public void setGroupPrefix(String world, String name, String prefix) {
+      this.group(world, name).ifPresent(group -> group.setPrefix(prefix));
+   }
+
+   @Override public String getGroupSuffix(String world, String name) {
+      return this.group(world, name).flatMap(Group::getSuffix).orElse(null);
+   }
+
+   @Override public void setGroupSuffix(String world, String name, String suffix) {
+      this.group(world, name).ifPresent(group -> group.setSuffix(suffix));
+   }
+
+   private int integer(String world, Optional<? extends PermissionHolder> target, String node, int fallback) {
+      if (target.isEmpty() || node == null || node.isBlank()) return fallback;
+      String prefix = node + ".";
+      Integer maximum = null;
+      for (var permission : target.get().getPermissions().servers(true, this.server()).worlds(true, world)) {
+         String name = permission.getName();
+         if (!permission.isPositive() || permission.isExpired() || !name.regionMatches(true, 0, prefix, 0, prefix.length())) continue;
+         try {
+            int value = Integer.parseInt(name.substring(prefix.length()));
+            maximum = maximum == null ? value : Math.max(maximum, value);
+         } catch (NumberFormatException ignored) {
+            // Non-numeric child nodes are not metadata values.
+         }
       }
+      return maximum != null ? maximum : fallback;
+   }
+
+   @Override public int getPlayerInfoInteger(String world, String name, String node, int fallback) {
+      return this.integer(world, this.user(name), node, fallback);
+   }
+
+   @Override public int getPlayerInfoInteger(String world, OfflinePlayer player, String node, int fallback) {
+      return this.integer(world, this.byId(player), node, fallback);
    }
 
    public void setPlayerInfoInteger(String var1, String var2, String var3, int var4) {
    }
 
-   public int getGroupInfoInteger(String var1, String var2, String var3, int var4) {
-      Optional<Group> var5 = this.group(var2);
-      return var5.<Integer>map(
-            var4x -> var4x.getPermissions()
-               .name(var3)
-               .servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null))
-               .worlds(true, var1)
-               .stream()
-               .filter(me.TechsCode.UltraPermissions.storage.objects.Permission::isPositive)
-               .map(var0 -> var0.getName().split("\\."))
-               .filter(var0 -> var0.length > 1)
-               .mapToInt(var2xx -> this.convertOrDefault(var2xx[var2xx.length - 1], var4))
-               .max()
-               .orElse(var4)
-         )
-         .orElse(var4);
+   @Override public int getGroupInfoInteger(String world, String name, String node, int fallback) {
+      return this.integer(world, this.group(world, name), node, fallback);
    }
 
    public void setGroupInfoInteger(String var1, String var2, String var3, int var4) {
    }
 
    public double getPlayerInfoDouble(String var1, String var2, String var3, double var4) {
-      return 0.0;
+      return var4;
    }
 
    public void setPlayerInfoDouble(String var1, String var2, String var3, double var4) {
    }
 
    public double getGroupInfoDouble(String var1, String var2, String var3, double var4) {
-      return 0.0;
+      return var4;
    }
 
    public void setGroupInfoDouble(String var1, String var2, String var3, double var4) {
    }
 
    public boolean getPlayerInfoBoolean(String var1, String var2, String var3, boolean var4) {
-      return false;
+      return var4;
    }
 
    public void setPlayerInfoBoolean(String var1, String var2, String var3, boolean var4) {
    }
 
    public boolean getGroupInfoBoolean(String var1, String var2, String var3, boolean var4) {
-      return false;
+      return var4;
    }
 
    public void setGroupInfoBoolean(String var1, String var2, String var3, boolean var4) {
    }
 
    public String getPlayerInfoString(String var1, String var2, String var3, String var4) {
-      return null;
+      return var4;
    }
 
    public void setPlayerInfoString(String var1, String var2, String var3, String var4) {
    }
 
    public String getGroupInfoString(String var1, String var2, String var3, String var4) {
-      return null;
+      return var4;
    }
 
    public void setGroupInfoString(String var1, String var2, String var3, String var4) {
    }
 
    public Optional<User> user(String var1) {
+      if (var1 == null) return Optional.empty();
+      User cached = this.names.get(var1.toLowerCase(Locale.ROOT));
+      if (cached != null && var1.equalsIgnoreCase(cached.getName())) return Optional.of(cached);
       return this.plugin.getUsers().name(var1);
    }
 

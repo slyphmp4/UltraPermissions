@@ -19,40 +19,61 @@ public class PermissibleInjector {
       return VERSION == null ? null : "org.bukkit.craftbukkit" + VERSION + var0;
    }
 
-   public static void inject(Player var0, PermissibleBase var1) throws IllegalAccessException {
-      Field var2 = null;
-
-      try {
-         var2 = getPermissibleField(var0);
-      } catch (Exception var4) {
+   private static final ClassValue<java.util.Optional<Field>> FIELDS = new ClassValue<>() {
+      @Override
+      protected java.util.Optional<Field> computeValue(Class<?> playerType) {
+         for (Class<?> type = playerType; type != null; type = type.getSuperclass()) {
+            try {
+               Field field = type.getDeclaredField(fieldName);
+               if (field.getType().isAssignableFrom(ModifiedPermissible.class)
+                     && org.bukkit.permissions.Permissible.class.isAssignableFrom(field.getType())
+                     && !java.lang.reflect.Modifier.isStatic(field.getModifiers()) && field.trySetAccessible()) {
+                  return java.util.Optional.of(field);
+               }
+            } catch (NoSuchFieldException ignored) {
+               // The field normally belongs to CraftHumanEntity, not CraftPlayer.
+            }
+         }
+         return java.util.Optional.empty();
       }
+   };
 
-      if (var2 != null) {
-         var2.set(var0, var1);
-      }
+   public static PermissibleBase current(Player player) throws IllegalAccessException {
+      Field field = FIELDS.get(player.getClass()).orElse(null);
+      if (field == null) return null;
+      Object current = field.get(player);
+      return current instanceof PermissibleBase base ? base : null;
    }
 
-   private static Field getPermissibleField(Player var0) throws Exception {
-      Class var1;
-      try {
-         var1 = Class.forName(className);
-      } catch (ClassNotFoundException var3) {
-         throw new Exception("Invalid Server Jar");
+   public static void inject(Player player, PermissibleBase replacement) throws IllegalAccessException {
+      Field field = FIELDS.get(player.getClass()).orElse(null);
+      if (field == null) {
+         if (className != null) throw new IllegalAccessException("No writable player permission field for " + player.getClass().getName());
+         return;
       }
+      field.set(player, replacement);
+      if (field.get(player) != replacement) throw new IllegalAccessException("Bukkit did not install the requested permissions");
+   }
 
-      if (!var1.isAssignableFrom(var0.getClass())) {
-         System.out.println("Failed to inject permissions for " + var0.getName());
-         return null;
-      } else {
-         Field var2 = var1.getDeclaredField(fieldName);
-         var2.setAccessible(true);
-         return var2;
+   public static ModifiedPermissible install(Player player, me.TechsCode.UltraPermissions.UltraPermissions plugin,
+         me.TechsCode.UltraPermissions.permissionlogger.PermissionLogger logger) throws IllegalAccessException {
+      PermissibleBase previous = current(player);
+      if (previous instanceof ModifiedPermissible active && active.belongsTo(plugin)) {
+         active.clearCache();
+         return active;
       }
+      ModifiedPermissible replacement = new ModifiedPermissible(player, plugin, logger);
+      replacement.remember(previous);
+      inject(player, replacement);
+      if (current(player) != replacement) {
+         plugin.log("Cannot install UltraPermissions on unsupported Player implementation " + player.getClass().getName());
+      }
+      return replacement;
    }
 
    static {
       Class var0 = Bukkit.getServer().getClass();
-      if (!var0.getSimpleName().equals("CraftServer")) {
+      if (!var0.getSimpleName().equals("CraftServer") || !var0.getName().startsWith(CRAFTBUKKIT_PREFIX + ".")) {
          VERSION = null;
       } else if (var0.getName().equals("org.bukkit.craftbukkit.CraftServer")) {
          VERSION = ".";

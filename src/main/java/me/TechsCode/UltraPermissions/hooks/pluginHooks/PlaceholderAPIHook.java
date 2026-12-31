@@ -1,8 +1,7 @@
 package me.TechsCode.UltraPermissions.hooks.pluginHooks;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.NoSuchElementException;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import me.TechsCode.UltraPermissions.CachedPlayerPermissionProvider;
@@ -10,13 +9,8 @@ import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.legacy.Tools;
 import me.TechsCode.UltraPermissions.base.translations.Words;
 import me.TechsCode.UltraPermissions.hooks.UpermsPlaceholder;
-import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.BlankCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.DefaultPermissionCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.DefinedPermissionCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.OperatorLookupCheck;
-import me.TechsCode.UltraPermissions.storage.objects.Group;
+import me.TechsCode.UltraPermissions.base.networking.NServer;
+import me.TechsCode.UltraPermissions.storage.collection.GroupList;
 import me.TechsCode.UltraPermissions.storage.objects.Permission;
 import me.TechsCode.UltraPermissions.storage.objects.User;
 import me.clip.placeholderapi.PlaceholderAPI;
@@ -27,11 +21,13 @@ public class PlaceholderAPIHook {
    private final UltraPermissions plugin;
    private final CachedPlayerPermissionProvider permissionProvider;
 
+   private final PlaceholderExpansion expansion;
+
    public PlaceholderAPIHook(final UltraPermissions var1) {
       super();
       this.plugin = var1;
       this.permissionProvider = new CachedPlayerPermissionProvider(var1);
-      (new PlaceholderExpansion() {
+      this.expansion = new PlaceholderExpansion() {
             public String getIdentifier() {
                return "uperms";
             }
@@ -48,153 +44,78 @@ public class PlaceholderAPIHook {
                return true;
             }
 
-            public String onRequest(final OfflinePlayer var1x, String var2) {
-               if (var1x == null) {
-                  var1.log("Plugin tried getting the placeholder %uperms_" + var2 + "% with no player assigned!");
-                  return "";
-               }
-
-               Optional var3 = var1.getUsers().uuid(var1x.getUniqueId());
-               if (!var3.isPresent()) {
-                  return "";
-               }
-
-               String[] var4 = var2.split("_");
-               if (var4.length == 3) {
-                  if (var4[0].equalsIgnoreCase("has") && var4[1].equalsIgnoreCase("group")) {
-                     try {
-                        Optional var21 = var1.getGroups().name(var4[2]);
-                        if (((User)var3.get()).getActiveGroups().contains(var21.get())) {
-                           return "true";
-                        }
-
-                        return "false";
-                     } catch (NullPointerException | IndexOutOfBoundsException | NoSuchElementException var13) {
-                     }
-                  }
-
-                  if (var4[0].equalsIgnoreCase("has") && var4[1].equalsIgnoreCase("permission")) {
-                     PermissionLookup var20 = new PermissionLookup(var4[2]) {
-                        @Override
-                        public LookupCheck[] getChecks() {
-                           return new LookupCheck[]{
-                              new OperatorLookupCheck(var1, var1x),
-                              var1.isDefaultPermissionsEnabled() ? new DefaultPermissionCheck(var1x) : new BlankCheck(),
-                              new DefinedPermissionCheck() {
-                                 @Override
-                                 public List<Permission> getDefinedPermissions() {
-                                    // PlaceholderAPI can request offline players; getPlayer() is nullable.
-                                    Optional<String> world = PlaceholderAPIHook.onlineWorld(var1x);
-                                    if (!world.isPresent()) return Collections.emptyList();
-                                    Optional<User> stored = var1.getUsers().uuid(var1x.getUniqueId());
-                                    return stored.isPresent()
-                                       ? PlaceholderAPIHook.this.permissionProvider.retrieve(stored.get().getUuid(), world.get())
-                                       : Collections.emptyList();
-                                 }
-                              }
-                           };
-                        }
-                     };
-                     if (var20.perform().getResult()) {
-                        return "true";
-                     }
-
-                     return "false";
-                  }
-
-                  if (var4[0].equalsIgnoreCase("permission")
-                     && var4[1].equalsIgnoreCase("timer")
-                     && !((User)var3.get()).getPermissions().name(var4[2]).isEmpty()) {
-                     long var19 = ((User)var3.get()).getPermissions().name(var4[2]).stream().findFirst().get().getExpiration();
-                     if (var19 != 0L) {
-                        long var28 = var19 - System.currentTimeMillis();
-                        return Tools.getTimeString(var28, TimeUnit.MILLISECONDS);
-                     }
-
-                     return Words.PERMANENT.firstUpper();
-                  }
-
-                  if (var4[0].equalsIgnoreCase("inherits") && var4[1].equalsIgnoreCase("group")) {
-                     try {
-                        Optional var5 = var1.getGroups().name(var4[2]);
-                        if (((User)var3.get()).getActiveGroups().contains(var5.get())) {
-                           return "direct";
-                        }
-
-                        if (((User)var3.get()).getActiveGroups().getWithRecursiveInherits().contains(var5.get())) {
-                           return "indirect";
-                        }
-                     } catch (NullPointerException | IndexOutOfBoundsException | NoSuchElementException var12) {
-                     }
-                  }
-
-                  if (var4[0].equalsIgnoreCase("rank") && var4[1].equalsIgnoreCase("timer")) {
-                     try {
-                        Optional var18 = var1.getGroups().name(var4[2]);
-                        long var26 = ((User)var3.get()).getGroupExpiry(((Group)var18.get()).toStored());
-                        if (var26 != 0L) {
-                           long var33 = var26 - System.currentTimeMillis();
-                           return Tools.getTimeString(var33, TimeUnit.MILLISECONDS, 2);
-                        }
-
-                        return Words.PERMANENT.firstUpper();
-                     } catch (NullPointerException | NoSuchElementException var11) {
-                     }
-                  }
-               }
-
-               if (var4.length == 4) {
-                  if (var4[0].equalsIgnoreCase("rank") && var4[1].equalsIgnoreCase("timer") && var4[2].equalsIgnoreCase("detailed")) {
-                     try {
-                        Optional var17 = var1.getGroups().name(var4[3]);
-                        long var25 = ((User)var3.get()).getGroupExpiry(((Group)var17.get()).toStored());
-                        if (var25 != 0L) {
-                           long var32 = var25 - System.currentTimeMillis();
-                           return Tools.getTimeString(var32, TimeUnit.MILLISECONDS);
-                        }
-
-                        return Words.PERMANENT.firstUpper();
-                     } catch (NullPointerException | NoSuchElementException var10) {
-                     }
-                  }
-
-                  if (var4[1].equalsIgnoreCase("permission") && var4[2].equalsIgnoreCase("timer")) {
-                     Optional var14 = var1.getUserStorage().getUsers().name(var4[0]);
-                     if (var14.isPresent() && !((User)var14.get()).getPermissions().name(var4[3]).isEmpty()) {
-                        long var24 = ((User)var14.get()).getPermissions().name(var4[3]).stream().findFirst().get().getExpiration();
-                        if (var24 != 0L) {
-                           long var31 = var24 - System.currentTimeMillis();
-                           return Tools.getTimeString(var31, TimeUnit.MILLISECONDS, 2);
-                        }
-
-                        return Words.PERMANENT.firstUpper();
-                     }
-                  }
-               }
-
-               if (var4.length == 5 && var4[1].equalsIgnoreCase("permission") && var4[2].equalsIgnoreCase("timer") && var4[3].equalsIgnoreCase("detailed")) {
-                  Optional var15 = var1.getUserStorage().getUsers().name(var4[0]);
-                  if (var15.isPresent() && !((User)var15.get()).getPermissions().name(var4[4]).isEmpty()) {
-                     long var23 = ((User)var15.get()).getPermissions().name(var4[4]).stream().findFirst().get().getExpiration();
-                     if (var23 != 0L) {
-                        long var30 = var23 - System.currentTimeMillis();
-                        return Tools.getTimeString(var30, TimeUnit.MILLISECONDS);
-                     }
-
-                     return Words.PERMANENT.firstUpper();
-                  }
-               }
-
-               for (UpermsPlaceholder var29 : UltraPermissions.placeholders) {
-                  if (var29.getName().equalsIgnoreCase(var2)) {
-                     return var29.get((User)var3.get(), var1.getThisServer().orElse(null));
-                  }
-               }
-
-               return "";
+            public String onRequest(OfflinePlayer player, String parameters) {
+               return resolve(player, parameters);
             }
-         })
-         .register();
+         };
+      if (!this.expansion.register()) throw new IllegalStateException("Could not register the uperms expansion");
+   }
+
+   public void unhook() {
+      this.expansion.unregister();
+   }
+
+   private String resolve(OfflinePlayer player, String parameters) {
+      if (player == null || parameters == null || parameters.isBlank()) return "";
+      User subject = this.plugin.getUsers().uuid(player.getUniqueId()).orElse(null);
+      if (subject == null) return "";
+      NServer current = this.plugin.getThisServer().orElse(null);
+      for (UpermsPlaceholder placeholder : UltraPermissions.placeholders) {
+         if (placeholder.getName().equalsIgnoreCase(parameters)) return placeholder.get(subject, current);
+      }
+
+      String key = parameters.toLowerCase(Locale.ROOT);
+      String server = current == null ? null : current.getName();
+      String world = onlineWorld(player).orElse(null);
+      if (key.startsWith("has_permission_")) {
+         String node = parameters.substring("has_permission_".length());
+         return Boolean.toString(this.permissionProvider.check(player, subject, world, node));
+      }
+      if (key.startsWith("permission_timer_")) {
+         return permissionTimer(subject, parameters.substring("permission_timer_".length()), server, world, true);
+      }
+      int delimiter = key.indexOf("_permission_timer_");
+      if (delimiter > 0) {
+         User selected = this.user(parameters.substring(0, delimiter)).orElse(null);
+         if (selected == null) return "";
+         String node = parameters.substring(delimiter + "_permission_timer_".length());
+         boolean detailed = node.regionMatches(true, 0, "detailed_", 0, "detailed_".length());
+         if (detailed) node = node.substring("detailed_".length());
+         return permissionTimer(selected, node, server, world, detailed);
+      }
+
+      GroupList active = subject.getActiveGroups().servers(true, server).worlds(true, world);
+      if (key.startsWith("has_group_")) {
+         return Boolean.toString(active.name(parameters.substring("has_group_".length())).isPresent());
+      }
+      if (key.startsWith("inherits_group_")) {
+         String group = parameters.substring("inherits_group_".length());
+         if (active.name(group).isPresent()) return "direct";
+         return active.getWithRecursiveInherits().name(group).isPresent() ? "indirect" : "";
+      }
+      if (key.startsWith("rank_timer_")) {
+         boolean detailed = key.startsWith("rank_timer_detailed_");
+         String group = parameters.substring((detailed ? "rank_timer_detailed_" : "rank_timer_").length());
+         return active.name(group).map(value -> timer(subject.getGroupExpiry(value.toStored()), detailed)).orElse("");
+      }
+      return "";
+   }
+
+   private static String permissionTimer(User user, String node, String server, String world, boolean detailed) {
+      if (node.isEmpty()) return "";
+      return user.getPermissions().name(node).servers(true, server).worlds(true, world).stream()
+         .filter(rule -> !rule.isExpired())
+         .max(Comparator.comparingInt((Permission rule) -> (rule.getWorld().isPresent() ? 2 : 0)
+            + (rule.getServer().isPresent() ? 1 : 0)).thenComparingInt(Permission::getId))
+         .map(rule -> timer(rule.getExpiration(), detailed)).orElse("");
+   }
+
+   private static String timer(long expiry, boolean detailed) {
+      if (expiry == 0L) return Words.PERMANENT.firstUpper();
+      long remaining = expiry - System.currentTimeMillis();
+      if (remaining <= 0L) return "";
+      return detailed ? Tools.getTimeString(remaining, TimeUnit.MILLISECONDS)
+         : Tools.getTimeString(remaining, TimeUnit.MILLISECONDS, 2);
    }
 
    public void clearCache() {

@@ -40,6 +40,8 @@ public class Group extends Storable implements PermissionHolder {
    private volatile Map<Stored<Group>, Long> grantGroups;
    private volatile String chatFormat;
 
+   private Group() {}
+
    public Group(
       String var1,
       String var2,
@@ -71,46 +73,13 @@ public class Group extends Storable implements PermissionHolder {
       this.grantGroups = new ConcurrentHashMap<>(var11);
    }
 
-   public Group(JsonObject var1) {
-      super();
-      this.name = var1.get("name").getAsString();
-      this.world = var1.has("world") ? (var1.get("world").isJsonNull() ? null : var1.get("world").getAsString()) : null;
-      this.server = var1.has("serverId") ? (var1.get("serverId").isJsonNull() ? null : var1.get("serverId").getAsString()) : null;
-      this.priority = var1.get("priority").getAsInt();
-      if (var1.has("inherits")) {
-         this.inheritedGroups = Arrays.stream(var1.get("inherits").getAsString().split(";"))
-            .filter(var0 -> var0.length() != 0)
-            .map(var1x -> new Stored<Group>(var1x, this.controller::getGroupStorage))
-            .collect(Collectors.toCollection(ConcurrentHashMap::newKeySet));
-      } else {
-         this.inheritedGroups = ConcurrentHashMap.newKeySet();
-      }
+   public Group(JsonObject state) {
+      this.readState(state);
+   }
 
-      this.isDefault = var1.get("default").getAsBoolean();
-      this.prefix = var1.has("prefix") ? Text.color(var1.get("prefix").getAsString()) : null;
-      this.suffix = var1.has("suffix") ? Text.color(var1.get("suffix").getAsString()) : null;
-      this.icon = var1.get("icon").getAsString();
-      if (var1.get("damage") == null || var1.get("modelId") == null) {
-         var1.addProperty("damage", this.damage);
-         var1.addProperty("modelId", this.modelId);
-      }
-
-      this.damage = var1.get("damage").getAsInt();
-      this.modelId = var1.get("modelId").getAsInt();
-      this.chatFormat = var1.get("chatFormat") == null ? "none" : var1.get("chatFormat").getAsString();
-      Map<Stored<Group>, Long> grants = new ConcurrentHashMap<>();
-      if (var1.get("grantGroups") == null) {
-         JsonObject var2 = new JsonObject();
-         var1.add("grantGroups", var2);
-      }
-
-      if (var1.has("grantGroups")) {
-         var1.get("grantGroups")
-            .getAsJsonObject()
-            .entrySet()
-            .forEach(var1x -> grants.put(new Stored<>(var1x.getKey(), this.controller::getGroupStorage), var1x.getValue().getAsLong()));
-      }
-      this.grantGroups = grants;
+   private Stored<Group> groupReference(String key) {
+      // A detached group may be constructed from JSON before it is mounted.
+      return new Stored<>(key, () -> this.controller == null ? null : this.controller.getGroupStorage());
    }
 
    public List<UserRankup> getRankups() {
@@ -173,7 +142,15 @@ public class Group extends Storable implements PermissionHolder {
    }
 
    public GroupList getActiveInheritedGroups() {
-      return this.inheritedGroups.stream().map(var0 -> var0.get().orElse(null)).filter(Objects::nonNull).collect(Collectors.toCollection(GroupList::new));
+      // Apply the same rule as the inheritance editor at every hop. Filtering only
+      // the flattened result could expose a global ancestor behind a scoped parent.
+      return this.inheritedGroups.stream()
+         .map(link -> link.get().orElse(null))
+         .filter(Objects::nonNull)
+         .filter(parent -> !parent.equals(this)
+            && (parent.server == null || parent.server.equals(this.server))
+            && (parent.world == null || parent.world.equals(this.world)))
+         .collect(Collectors.toCollection(GroupList::new)).bestToWorst();
    }
 
    public void addInheritance(Group var1) {
@@ -258,6 +235,10 @@ public class Group extends Storable implements PermissionHolder {
             if (group.getInheritedGroups().contains(this.toStored())) group.removeInheritance(this);
             if (group.getGrantGroups().containsKey(this.toStored())) group.removeGrantGroup(this);
          });
+         if (this.controller instanceof me.TechsCode.UltraPermissions.UltraPermissionsAPI api) {
+            api.getGroupPaths().stream().filter(path -> path.getGroupPath().contains(this))
+               .forEach(path -> path.removeGroupFromGroupPath(this));
+         }
          this.getUsers().forEach(var1 -> var1.removeGroup(this));
          this.getPermissions().forEach(Permission::remove);
          this.destroy();
@@ -265,7 +246,10 @@ public class Group extends Storable implements PermissionHolder {
    }
 
    public PermissionList getInheritedPermissions() {
-      return this.controller.getPermissionStorage().getPermissions().holder(this.getActiveInheritedGroups().getWithRecursiveInherits().holders());
+      GroupList parents = this.getActiveInheritedGroups().getWithRecursiveInherits();
+      parents.remove(this);
+      return me.TechsCode.UltraPermissions.internal.PermissionSnapshot.byHolder(
+         this.controller.getPermissionStorage().getPermissions(), parents.holders());
    }
 
    @Override
@@ -274,7 +258,7 @@ public class Group extends Storable implements PermissionHolder {
    }
 
    public Group createCopy() {
-      return new Group(
+      Group copy = new Group(
          this.id,
          this.name,
          this.world,
@@ -287,6 +271,10 @@ public class Group extends Storable implements PermissionHolder {
          this.icon,
          this.grantGroups
       );
+      copy.damage = this.damage;
+      copy.modelId = this.modelId;
+      copy.chatFormat = this.chatFormat;
+      return copy;
    }
 
    @Override
@@ -341,7 +329,11 @@ public class Group extends Storable implements PermissionHolder {
 
    @Override
    public void setState(JsonObject var1, TechPlugin var2) {
-      StorageController var3 = (StorageController)var2;
+      this.controller = (StorageController)var2;
+      this.readState(var1);
+   }
+
+   private void readState(JsonObject var1) {
       this.name = var1.get("name").getAsString();
       this.world = var1.has("world") ? (var1.get("world").isJsonNull() ? null : var1.get("world").getAsString()) : null;
       this.server = var1.has("serverId") ? (var1.get("serverId").isJsonNull() ? null : var1.get("serverId").getAsString()) : null;
@@ -349,7 +341,7 @@ public class Group extends Storable implements PermissionHolder {
       if (var1.has("inherits")) {
          this.inheritedGroups = Arrays.stream(var1.get("inherits").getAsString().split(";"))
             .filter(var0 -> var0.length() != 0)
-            .map(var1x -> new Stored<Group>(var1x, var3::getGroupStorage))
+            .map(this::groupReference)
             .collect(Collectors.toCollection(ConcurrentHashMap::newKeySet));
       } else {
          this.inheritedGroups = ConcurrentHashMap.newKeySet();
@@ -358,26 +350,15 @@ public class Group extends Storable implements PermissionHolder {
       this.isDefault = var1.get("default").getAsBoolean();
       this.prefix = var1.has("prefix") ? Text.color(var1.get("prefix").getAsString()) : null;
       this.suffix = var1.has("suffix") ? Text.color(var1.get("suffix").getAsString()) : null;
-      this.icon = var1.get("icon").getAsString();
-      if (var1.get("damage") == null || var1.get("modelId") == null) {
-         var1.addProperty("damage", this.damage);
-         var1.addProperty("modelId", this.modelId);
-      }
-
-      this.damage = var1.get("damage").getAsInt();
-      this.modelId = var1.get("modelId").getAsInt();
-      this.chatFormat = var1.get("chatFormat") == null ? "none" : var1.get("chatFormat").getAsString();
+      this.icon = var1.has("icon") && !var1.get("icon").isJsonNull()
+         ? var1.get("icon").getAsString() : "YELLOW_STAINED_GLASS_PANE";
+      this.damage = var1.has("damage") ? var1.get("damage").getAsInt() : 0;
+      this.modelId = var1.has("modelId") ? var1.get("modelId").getAsInt() : 0;
+      this.chatFormat = var1.has("chatFormat") && !var1.get("chatFormat").isJsonNull() ? var1.get("chatFormat").getAsString() : "none";
       Map<Stored<Group>, Long> grants = new ConcurrentHashMap<>();
-      if (var1.get("grantGroups") == null) {
-         JsonObject var4 = new JsonObject();
-         var1.add("grantGroups", var4);
-      }
-
       if (var1.has("grantGroups")) {
-         var1.get("grantGroups")
-            .getAsJsonObject()
-            .entrySet()
-            .forEach(var2x -> grants.put(new Stored<>(var2x.getKey(), var3::getGroupStorage), var2x.getValue().getAsLong()));
+         var1.getAsJsonObject("grantGroups").entrySet()
+            .forEach(entry -> grants.put(this.groupReference(entry.getKey()), entry.getValue().getAsLong()));
       }
       this.grantGroups = grants;
    }
@@ -408,13 +389,13 @@ public class Group extends Storable implements PermissionHolder {
 
    public void setFormat(String var1) {
       this.mutate(() -> {
-         this.chatFormat = var1;
+         this.chatFormat = var1 == null ? "none" : var1;
          this.sync();
       });
    }
 
    public String getFormat() {
-      return this.chatFormat.equalsIgnoreCase("none") ? null : this.chatFormat;
+      return "none".equalsIgnoreCase(this.chatFormat) ? null : this.chatFormat;
    }
 
    public void resetFormat() {

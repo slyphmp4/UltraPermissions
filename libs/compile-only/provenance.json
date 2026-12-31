@@ -50,12 +50,6 @@
     "sha256": "9928015aed302324baa597dbf62e08714adaddbde1f332dfdd76dd942c6edb6e"
   },
   {
-    "file": "libs/compile-only/NametagEdit-4.0.2.jar",
-    "url": "https://github.com/sgtcaze/NametagEdit/releases/download/v4.0.2-Bundle/NametagEdit.jar",
-    "bytes": 439176,
-    "sha256": "c79325f9181735b168edf637768d09f5a73d79c2a575b94bb971b83e4f77157a"
-  },
-  {
     "file": "libs/compile-only/guava-33.8.0-jre.jar",
     "url": "https://repo.maven.apache.org/maven2/com/google/guava/guava/33.8.0-jre/guava-33.8.0-jre.jar",
     "bytes": 3070217,
@@ -78,22 +72,25 @@
     "sha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7"
   },
   {
-    "file": "libs/compile-only/authlib-1.5.25.jar",
-    "url": "https://libraries.minecraft.net/com/mojang/authlib/1.5.25/authlib-1.5.25.jar",
-    "bytes": 65621,
-    "sha256": "c8a095123be93c59d4ac29e4a0616495b3d479ac65913cb719a81ee583e9dfcd"
+    "file": "libs/compile-only/authlib-10.0.77.jar",
+    "url": "https://libraries.minecraft.net/com/mojang/authlib/10.0.77/authlib-10.0.77.jar",
+    "bytes": 152645,
+    "sha256": "521672866582633a412c82171d3cfa416ecaccdf05a43baf809c16f9aec07068",
+    "upstream_checksum_algorithm": "sha1",
+    "upstream_checksum": "add8754cda96cf0cd840441632875648836f8a71",
+    "purpose": "Java 17-compatible GameProfile ABI from Minecraft 26.3. Provided by each server."
   },
   {
     "file": "libs/compile-only/Vault-1.7.3.jar",
-    "origin": "Locally provided compile-only plugin API; exact JAR pinned by SHA-256. Not distributed with UltraPermissions.",
+    "url": "https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar",
     "bytes": 272259,
     "sha256": "a6b5ed97f43a5cf5bbaf00a7c8cd23c5afc9bd003f849875af8b36e6cf77d01d"
   },
   {
     "file": "libs/compile-only/PlaceholderAPI-2.12.3.jar",
-    "origin": "Locally provided compile-only plugin API; exact JAR pinned by SHA-256. Not distributed with UltraPermissions.",
     "bytes": 1160690,
-    "sha256": "fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437"
+    "sha256": "fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437",
+    "url": "https://github.com/PlaceholderAPI/PlaceholderAPI/releases/download/2.12.3/PlaceholderAPI-2.12.3.jar"
   },
   {
     "file": "libs/compile-only/annotations-26.1.0.jar",

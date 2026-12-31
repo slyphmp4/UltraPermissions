@@ -1,5 +1,5 @@
 name: UltraPermissions
-version: 5.6.21
+version: 5.6.22
 build: 0
 main: me.TechsCode.UltraPermissions.base.loader.BungeeLoader
 author: Tech

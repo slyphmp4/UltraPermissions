@@ -4,11 +4,11 @@ This project retains the original TechsCode behavior and GUI. Build hardening mu
 
 ## Toolchain
 
-- Wrapper: **Gradle 8.14.9**, a stable maintenance release; its wrapper JAR SHA-256 is `ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0`.
-- Distribution: `gradle-8.14.9-bin.zip`, SHA-256 `a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff`.
+- Wrapper: **Gradle 9.9.4**, a stable maintenance release; its wrapper JAR SHA-256 is `621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8`.
+- Distribution: `gradle-9.9.4-bin.zip`, SHA-256 `b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b`.
 - Both values are listed by [Gradle's official release checksums](https://gradle.org/release-checksums/), recorded in `gradle/wrapper/provenance.json`, and checked in CI before executing the wrapper.
-- CI pins **Eclipse Temurin 21.0.13+9** on both Linux and Windows to avoid compiler patch drift. Gradle uses Java 21 toolchains; compilation targets **Java 17** (`--release 17`). Minecraft 26.x tests run Java 25 in pinned containers. The 26.4 matrix pins Paper build 67 (ALPHA) and Cardboard 26.4.0 with Fabric Loader 0.20.1 and Fabric API 0.169.3+26.4.
-- Keeping the verified Gradle 8.14.9 wrapper avoids an untested major-version migration. Revisit Gradle 9 only with its upgrade guide, a regenerated/authenticated wrapper JAR, and the full CI matrix.
+- CI pins **Eclipse Temurin 21.0.13.1+2** on both Linux and Windows to avoid compiler patch drift. Gradle uses Java 21 toolchains; compilation targets **Java 17** (`--release 17`). Minecraft 26.x tests run Java 25 in pinned containers. The 26.4 matrix pins Paper build 67 (ALPHA) and Cardboard 26.4.0 with Fabric Loader 0.20.1 and Fabric API 0.169.3+26.4.
+- The Wrapper was regenerated twice for [Gradle 9.9.4](https://docs.gradle.org/9.9.4/release-notes.html). The offline verification JVM stays on Java 21 for its restricted test environment.
 
 ## Offline dependency model
 

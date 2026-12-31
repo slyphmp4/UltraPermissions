@@ -63,7 +63,7 @@ Linux/macOS:
 bash ./gradlew clean build --offline
 ```
 
-On its first run, the Wrapper downloads Gradle 8.14.9 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
+On its first run, the Wrapper downloads Gradle 9.9.4 and verifies its SHA-256. Plugin dependencies are pinned in `libs`; after the Wrapper distribution has been downloaded, building requires no external Maven repository. The resulting JARs are in `build/libs`.
 
 ## CI and component verification
 

@@ -180,10 +180,18 @@ final class AuditRegressionChecks {
     plugin.users.add(alice);plugin.users.add(bob);
     GroupPath pathA=alloc(GroupPath.class);set(pathA,"name","PathA");set(pathA,"groupPath",new ArrayList<>(List.of(low,high)));
     GroupPath pathB=alloc(GroupPath.class);set(pathB,"name","PathB");set(pathB,"groupPath",new ArrayList<>(List.of(other)));
+    pathA.setEnabled(true);pathB.setEnabled(true);
     plugin.paths.add(pathA);plugin.paths.add(pathB);
     CommandSender sender=(CommandSender)Proxy.newProxyInstance(CommandSender.class.getClassLoader(),new Class[]{CommandSender.class},(o,m,a)->m.getName().equals("hasPermission")?true:defaultValue(m.getReturnType()));
     PromoteCommand promote=alloc(PromoteCommand.class);set(promote,"plugin",plugin);
+    pathA.setEnabled(false);
     execute(promote,plugin,sender,"Alice","PathA");
+    check(alice.getGroups().contains(low.toStored()),"disabled path accepted");
+    pathA.setEnabled(true);
+    long expiry=System.currentTimeMillis()+900000L;
+    alice.addGroup(low,expiry);
+    execute(promote,plugin,sender,"Alice","PathA");
+    check(alice.getGroupExpiry(high.toStored())==expiry && !alice.getGroups().contains(low.toStored()),"promotion must move expiry");
     check(alice.getGroups().contains(high.toStored()),"baseline promotion failed");
     execute(promote,plugin,sender,"Bob","PathB");
     check(!bob.getGroups().contains(other.toStored()) && bob.getGroups().contains(low.toStored()),"cross-command rank leaked");
@@ -191,6 +199,7 @@ final class AuditRegressionChecks {
     for(String[] call:List.of(new String[]{"Alice","PathA"},new String[]{"Bob","PathB"})){
       var root=CommandNode.create("demote");demote.define(sender,root);var args=new Arguments();args.addAll(List.of("demote",call[0],call[1]));root.execute(sender,null,args,x->{});
     }
+    check(alice.getGroupExpiry(low.toStored())==expiry,"demotion must move expiry");
     check(alice.getGroups().contains(low.toStored()) && !bob.getGroups().contains(other.toStored()),"demote state leaked");
 
     AuditStorage storage=alloc(AuditStorage.class);Backend backend=new Backend();

@@ -1,36 +1,37 @@
 package me.TechsCode.UltraPermissions.internal.lookup.checks;
 
-import java.util.Optional;
+import me.TechsCode.UltraPermissions.base.networking.NServer;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupOutcome;
-import me.TechsCode.UltraPermissions.storage.objects.User;
 import org.bukkit.OfflinePlayer;
 
 public class OperatorLookupCheck implements LookupCheck {
    private final OfflinePlayer offlinePlayer;
    private final UltraPermissions plugin;
 
-   public OperatorLookupCheck(UltraPermissions var1, OfflinePlayer var2) {
-      super();
-      this.offlinePlayer = var2;
-      this.plugin = var1;
+   private final String world;
+
+   public OperatorLookupCheck(UltraPermissions plugin, OfflinePlayer player) {
+      this(plugin, player, player instanceof org.bukkit.entity.Player online && online.getWorld() != null
+         ? online.getWorld().getName() : null);
+   }
+
+   public OperatorLookupCheck(UltraPermissions plugin, OfflinePlayer player, String world) {
+      this.plugin = plugin;
+      this.offlinePlayer = player;
+      this.world = world;
    }
 
    @Override
-   public LookupOutcome perform(String var1) {
-      if (this.plugin.isNegativePermsOverrideEnabled()) {
-         if (this.offlinePlayer.isOp()) {
-            Optional var2 = this.plugin.getUsers().uuid(this.offlinePlayer.getUniqueId());
-            if (var2.isPresent()) {
-               boolean var3 = ((User)var2.get()).getPermissions().name(var1).stream().anyMatch(var0 -> !var0.isExpired() && !var0.isPositive());
-               return new LookupOutcome(!var3, "Operator Rights");
-            }
-         }
-
-         return null;
-      } else {
-         return this.offlinePlayer.isOp() ? new LookupOutcome(true, "Operator Rights") : null;
-      }
+   public LookupOutcome perform(String node) {
+      if (!this.offlinePlayer.isOp()) return null;
+      if (!this.plugin.isNegativePermsOverrideEnabled()) return new LookupOutcome(true, "Operator Rights");
+      String server = this.plugin.getThisServer().map(NServer::getName).orElse(null);
+      return this.plugin.getUsers().uuid(this.offlinePlayer.getUniqueId()).map(user -> {
+         boolean denied = user.getPermissions().name(node).servers(true, server).worlds(true, this.world)
+            .stream().anyMatch(rule -> !rule.isExpired() && !rule.isPositive());
+         return new LookupOutcome(!denied, "Operator Rights");
+      }).orElse(null);
    }
 }

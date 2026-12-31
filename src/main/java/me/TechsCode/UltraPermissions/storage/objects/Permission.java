@@ -15,6 +15,8 @@ public class Permission extends Storable {
    private volatile boolean positive;
    private volatile long expiration;
 
+   private Permission() {}
+
    public Permission(int var1, Holder var2, String var3, String var4, String var5, boolean var6, long var7) {
       super();
       this.id = var1;

@@ -26,12 +26,12 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21.0.13+9'
+          java-version: '21.0.13+100000002.0.LTS' # Adoptium SemVer for 21.0.13.1+2
       - name: Verify Gradle Wrapper integrity before executing it
         shell: bash
         run: |
-          printf '%s  %s\n' 'ad16bca46cb71bb5887c546860d93992aeee35c1fdaf4a242b0a612375d937e0' 'gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
-          grep -Fx 'distributionSha256Sum=a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff' gradle/wrapper/gradle-wrapper.properties
+          printf '%s  %s\n' '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8' 'gradle/wrapper/gradle-wrapper.jar' | sha256sum -c -
+          grep -Fx 'distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b' gradle/wrapper/gradle-wrapper.properties
       - name: Build and verify components and security
         shell: bash
         run: bash ./gradlew --no-daemon clean build --offline --no-build-cache --console=plain

@@ -2,7 +2,8 @@ package me.TechsCode.UltraPermissions.storage.objects;
 
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Optional;
+import me.TechsCode.UltraPermissions.UltraPermissionsAPI;
+import me.TechsCode.UltraPermissions.base.visual.Text;
 import java.util.UUID;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.TechPlugin;
@@ -14,16 +15,21 @@ import me.TechsCode.UltraPermissions.dependencies.gson.JsonObject;
 import org.bukkit.inventory.ItemStack;
 
 public class GroupPath extends Storable {
-   private volatile String uid = UUID.randomUUID().toString().substring(0, 6);
-   private volatile int priority = UltraPermissions.getAPI().getGroupPaths().size() + 1;
+   private volatile String uid;
+   private volatile int priority;
    private volatile String name;
    private volatile String description;
    private volatile ArrayList<Group> groupPath;
    private volatile ItemStack icon;
    private volatile boolean enabled;
 
+   private volatile String serializedIcon;
+
+   private GroupPath() {}
+
    public GroupPath(String var1) {
-      super();
+      this.uid = UUID.randomUUID().toString().substring(0, 6);
+      this.priority = UltraPermissions.getAPI().getGroupPaths().size() + 1;
       this.name = var1;
       this.description = "";
       this.groupPath = new ArrayList<>();
@@ -53,7 +59,7 @@ public class GroupPath extends Storable {
       JsonArray var2 = new JsonArray();
       this.groupPath.forEach(var1x -> var2.add(var1x.getKey()));
       var1.add("groupPath", var2);
-      var1.addProperty("icon", ItemSerializer.itemTo64(this.icon));
+      var1.addProperty("icon", this.icon == null ? this.serializedIcon : ItemSerializer.itemTo64(this.icon));
       var1.addProperty("enabled", this.enabled);
       return var1;
    }
@@ -64,20 +70,20 @@ public class GroupPath extends Storable {
       this.description = var1.get("description").getAsString();
       this.priority = var1.has("priority") ? var1.get("priority").getAsInt() : 0;
       JsonArray var3 = var1.has("groupPath") ? var1.get("groupPath").getAsJsonArray() : new JsonArray();
-      ArrayList var4 = new ArrayList();
-      var3.forEach(var1x -> {
-         if (var1x.isJsonPrimitive()) {
-            String var2x = var1x.getAsString();
-            Optional var3x = UltraPermissions.getAPI().getGroups().key(var2x);
-            var3x.ifPresent(var4::add);
-         }
+      ArrayList<Group> groups = new ArrayList<>();
+      var available = ((UltraPermissionsAPI)var2).getGroups();
+      var3.forEach(key -> {
+         if (key.isJsonPrimitive()) available.key(key.getAsString()).ifPresent(groups::add);
       });
-      this.groupPath = var4;
-
-      try {
-         this.icon = ItemSerializer.itemFrom64(var1.get("icon").getAsString());
-      } catch (IOException var6) {
-         throw new RuntimeException(var6);
+      this.groupPath = groups;
+      // The proxy shares the SQL rows but does not have Bukkit's item classes.
+      this.serializedIcon = var1.get("icon").getAsString();
+      if (!Text.isBungeeCord()) {
+         try {
+            this.icon = ItemSerializer.itemFrom64(this.serializedIcon);
+         } catch (IOException invalid) {
+            throw new IllegalArgumentException("Invalid group path icon", invalid);
+         }
       }
 
       this.enabled = var1.get("enabled").getAsBoolean();
@@ -115,39 +121,32 @@ public class GroupPath extends Storable {
 
    public void setGroupPath(ArrayList<Group> var1) {
       this.mutate(() -> {
-         this.groupPath = this.usesRegionThreads() ? new ArrayList<>(var1) : var1;
+         this.groupPath = new ArrayList<>(new java.util.LinkedHashSet<>(var1));
          this.sync();
       });
    }
 
-   public void addGroupToGroupPath(Group var1) {
+   public void addGroupToGroupPath(Group group) {
       this.mutate(() -> {
-         if (this.usesRegionThreads()) {
-            ArrayList<Group> updated = new ArrayList<>(this.groupPath);
-            updated.add(var1);
-            this.groupPath = updated;
-         } else {
-            this.groupPath.add(var1);
-         }
+         if (this.groupPath.contains(group)) return;
+         ArrayList<Group> next = new ArrayList<>(this.groupPath);
+         next.add(group);
+         this.groupPath = next;
          this.sync();
       });
    }
 
-   public void removeGroupFromGroupPath(Group var1) {
+   public void removeGroupFromGroupPath(Group group) {
       this.mutate(() -> {
-         if (this.usesRegionThreads()) {
-            ArrayList<Group> updated = new ArrayList<>(this.groupPath);
-            updated.remove(var1);
-            this.groupPath = updated;
-         } else {
-            this.groupPath.remove(var1);
-         }
+         ArrayList<Group> next = new ArrayList<>(this.groupPath);
+         if (!next.removeIf(group::equals)) return;
+         this.groupPath = next;
          this.sync();
       });
    }
 
    private boolean usesRegionThreads() {
-      return UltraPermissions.getAPI() instanceof UltraPermissions plugin && plugin.isFolia();
+      return !Text.isBungeeCord() && UltraPermissions.getAPI() instanceof UltraPermissions plugin && plugin.isFolia();
    }
 
    public ItemStack getIcon() {

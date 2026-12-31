@@ -32,6 +32,8 @@ public class User extends Storable implements PermissionHolder {
    private volatile String suffix;
    private volatile SkinTexture skinTexture;
 
+   private User() {}
+
    public User(UUID var1, String var2, boolean var3, Map<Stored<Group>, Long> var4, String var5, String var6, SkinTexture var7) {
       super();
       this.uuid = var1;
@@ -133,11 +135,30 @@ public class User extends Storable implements PermissionHolder {
 
    public void setSkinTexture(SkinTexture var1) {
       this.mutate(() -> {
-         if (var1 != null && (this.skinTexture == null || !this.skinTexture.getUrl().equalsIgnoreCase(var1.getUrl()))) {
+         if (var1 != null && var1.getUrl() != null && !var1.getUrl().isBlank()
+               && (this.skinTexture == null || !var1.getUrl().equals(this.skinTexture.getUrl()))) {
             this.skinTexture = var1;
             this.sync();
          }
       });
+   }
+
+   /** Move a live membership in one write. Never shorten an existing destination grant. */
+   public boolean moveGroup(Group from, Group to) {
+      if (from.equals(to)) return false;
+      boolean[] moved = {false};
+      this.mutate(() -> {
+         Stored<Group> key = from.toStored();
+         Long expiry = this.rankups.get(key);
+         if (expiry == null || (expiry != 0L && expiry <= System.currentTimeMillis())) return;
+         Map<Stored<Group>, Long> next = new ConcurrentHashMap<>(this.rankups);
+         next.remove(key);
+         next.merge(to.toStored(), expiry, (a, b) -> a == 0L || b == 0L ? 0L : Math.max(a, b));
+         this.rankups = next;
+         this.sync();
+         moved[0] = true;
+      });
+      return moved[0];
    }
 
    public void removeGroup(Group var1) {
@@ -146,6 +167,12 @@ public class User extends Storable implements PermissionHolder {
             this.rankups.remove(var1.toStored());
             this.sync();
          }
+      });
+   }
+
+   void removeRankup(Stored<Group> group, long expectedExpiry) {
+      this.mutate(() -> {
+         if (this.rankups.remove(group, expectedExpiry)) this.sync();
       });
    }
 
@@ -261,9 +288,15 @@ public class User extends Storable implements PermissionHolder {
       this.rankups = groups;
       this.prefix = var1.has("prefix") ? Text.color(var1.get("prefix").getAsString()) : null;
       this.suffix = var1.has("suffix") ? Text.color(var1.get("suffix").getAsString()) : null;
-      this.skinTexture = var1.has("skull") && !var1.get("skull").getAsString().contains("null:split:")
-         ? new SkinTexture(var1.get("skull").getAsString())
-         : null;
+      this.skinTexture = null;
+      if (var1.has("skull") && var1.get("skull").isJsonPrimitive()) {
+         try {
+            SkinTexture stored = new SkinTexture(var1.get("skull").getAsString());
+            if (!stored.getUrl().isBlank() && !"null".equals(stored.getUrl())) this.skinTexture = stored;
+         } catch (IllegalArgumentException invalidSkin) {
+            // A damaged optional icon must not prevent loading the user's permissions.
+         }
+      }
    }
 
    @Override

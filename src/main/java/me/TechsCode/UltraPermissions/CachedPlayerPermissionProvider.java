@@ -3,6 +3,16 @@ package me.TechsCode.UltraPermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.LookupOutcome;
+import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.BlankCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.DefaultPermissionCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.DefinedPermissionCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.OperatorLookupCheck;
+import me.TechsCode.UltraPermissions.storage.objects.Permission;
+import org.bukkit.OfflinePlayer;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +41,41 @@ public class CachedPlayerPermissionProvider {
       this.thisServer = plugin.getThisServer();
    }
 
+   /** Keep Vault and PlaceholderAPI checks consistent, including offline/global queries. */
+   public boolean check(OfflinePlayer profile, User user, String world, String node) {
+      return this.lookup(profile, user == null ? null : user.getUuid(), world, node,
+         this.plugin.isDefaultPermissionsEnabled(), new BlankCheck()).getResult();
+   }
+
+   public LookupOutcome lookup(OfflinePlayer profile, UUID uuid, String world, String node,
+                               boolean defaults, LookupCheck attachment) {
+      if (node == null || node.isBlank()) return new LookupOutcome(false, null);
+      String scope = world == null || world.isEmpty() ? null : world;
+      return this.plugin.readRegionalModel(() -> {
+         PermissionLookup lookup = new PermissionLookup(node) {
+            @Override
+            public LookupCheck[] getChecks() {
+               return new LookupCheck[]{
+                  profile != null ? new OperatorLookupCheck(plugin, profile, scope) : new BlankCheck(),
+                  attachment,
+                  new DefinedPermissionCheck() {
+                     @Override
+                     public List<Permission> getDefinedPermissions() {
+                        return uuid == null ? List.of() : retrieve(uuid, scope);
+                     }
+                  }
+               };
+            }
+         };
+         LookupOutcome explicit = lookup.perform();
+         if (!explicit.hasSource() && defaults && profile != null) {
+            LookupOutcome fallback = new DefaultPermissionCheck(profile).perform(node);
+            if (fallback != null) return fallback;
+         }
+         return explicit;
+      });
+   }
+
    public PermissionList retrieve(UUID uuid, String world) {
       return this.plugin.readRegionalModel(() -> this.retrieveLocked(uuid, world));
    }
@@ -53,9 +98,11 @@ public class CachedPlayerPermissionProvider {
       GroupList groups = found.get().getActiveGroups()
          .servers(true, server).worlds(true, world)
          .getWithRecursiveInherits().servers(true, server).worlds(true, world);
-      ArrayList<Holder> holders = new ArrayList<>(groups.holders());
+      ArrayList<Holder> holders = new ArrayList<>(groups.size() + 1);
       holders.add(Holder.fromUser(found.get()));
-      PermissionList resolved = this.plugin.getPermissions().holder(holders).servers(true, server).worlds(true, world);
+      holders.addAll(groups.holders());
+      PermissionList resolved = PermissionSnapshot.byHolder(this.plugin.getPermissions(), holders)
+         .servers(true, server).worlds(true, world);
       PermissionSnapshot snapshot = PermissionSnapshot.of(found.get(), resolved, now);
       cache.put(uuid, new CacheEntry(snapshot.permissions(), world, snapshot.validUntil()));
       return snapshot.permissions();

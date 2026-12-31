@@ -3,10 +3,9 @@ package me.TechsCode.UltraPermissions.migration;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.translations.Phrase;
 import me.TechsCode.UltraPermissions.base.visual.Colors;
-import me.TechsCode.UltraPermissions.storage.objects.Group;
-import me.TechsCode.UltraPermissions.storage.objects.Permission;
-import me.TechsCode.UltraPermissions.storage.objects.User;
+import me.TechsCode.UltraPermissions.transfer.TransferAssistant;
 import org.bukkit.Bukkit;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerLoginEvent;
@@ -32,19 +31,41 @@ public abstract class MigrationAssistant implements Listener {
 
    protected abstract void migrate(UltraPermissions var1, Runnable var2);
 
-   public void doMigration(UltraPermissions var1) {
-      Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
-      migrating = true;
-      var1.afterDisconnectingPlayers(KICK_MESSAGE.get().replace("%plugin%", this.getPluginName()), () -> {
-         var1.getUsers().forEach(User::remove);
-         var1.getPermissions().forEach(Permission::remove);
-         var1.getGroups().forEach(Group::remove);
-         Runnable var2 = () -> var1.getScheduler().runTaskLater(() -> {
-            MigrationAssistant.migrating = false;
-            Bukkit.shutdown();
-         }, 60L);
-         this.migrate(var1, var2);
-      });
+   public void doMigration(UltraPermissions plugin) {
+      synchronized (MigrationAssistant.class) {
+         if (migrating || TransferAssistant.isTransferring()) {
+            plugin.log("A migration or storage transfer is already in progress.");
+            return;
+         }
+         migrating = true;
+      }
+      try {
+         Bukkit.getPluginManager().registerEvents(this, (Plugin)plugin.getBootstrap());
+         plugin.afterDisconnectingPlayers(KICK_MESSAGE.get().replace("%plugin%", this.getPluginName()), () -> {
+            try {
+               this.migrate(plugin, () -> plugin.getScheduler().run(Bukkit::shutdown));
+            } catch (RuntimeException | LinkageError failure) {
+               plugin.log("Import failed (" + failure.getClass().getSimpleName() + "). Check source data, storage and provider version.");
+               if (failure instanceof UnsupportedOperationException) {
+                  plugin.log("Conditional inheritance or unsupported contexts cannot be imported without changing access.");
+               }
+               if (me.TechsCode.UltraPermissions.base.storage.implementations.StorageTransfer.requiresRestart(failure)) {
+                  plugin.log("Storage rollback could not be confirmed. Stopping server.");
+                  plugin.getScheduler().run(Bukkit::shutdown);
+               } else {
+                  this.release();
+               }
+            }
+         });
+      } catch (RuntimeException failure) {
+         this.release();
+         throw failure;
+      }
+   }
+
+   private void release() {
+      HandlerList.unregisterAll(this);
+      migrating = false;
    }
 
    @EventHandler
