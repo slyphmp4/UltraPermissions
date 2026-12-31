@@ -227,8 +227,17 @@ public final class SecurityChecks {
         SpigotMessagingService messaging = allocate(SpigotMessagingService.class);
         set(messaging, "listeners", new ArrayList<>());
         plugin.messaging = messaging;
-        new SpigotNetworkManager(plugin);
-        check(scheduler.asyncCalls == 1 && scheduler.jobs.size() == 1, "public IP lookup deferred off startup thread");
+        check(new SpigotNetworkManager(plugin).getThisServer().isEmpty(), "standalone servers retain global scope");
+        set(messaging, "security", new SecureMessaging(new byte[32], "fixture", "survival", "proxy", System::currentTimeMillis));
+        var network = new SpigotNetworkManager(plugin);
+        check("survival".equals(network.getThisServer().orElseThrow().getName())
+            && network.getServerFromName("SURVIVAL").isPresent(), "configured scope is active before the first player");
+        var list = new me.TechsCode.UltraPermissions.base.networking.ServerList();
+        list.add(new me.TechsCode.UltraPermissions.base.networking.NServer("other", "127.0.0.1", 25565, new ArrayList<>()));
+        list.add(new me.TechsCode.UltraPermissions.base.networking.NServer("survival", "127.0.0.1", 25566, new ArrayList<>()));
+        set(network, "networkData", new me.TechsCode.UltraPermissions.base.networking.NetworkData("test", list));
+        check(network.getThisServer().orElseThrow() == list.get(1), "proxy snapshot matched by configured name, independent of NAT");
+        check(scheduler.asyncCalls == 0 && scheduler.jobs.isEmpty(), "server identity needs no public IP lookup");
         scheduler.jobs.clear();
 
         VaultChatHook vault = allocate(VaultChatHook.class);
@@ -249,7 +258,7 @@ public final class SecurityChecks {
         set(storage, "instancesView", Collections.unmodifiableMap(instances));
         set(storage, "observers", new ArrayList<>());
         storage.syncFromDatabase("fixture-key");
-        check(scheduler.asyncCalls == 2 && scheduler.jobs.size() == 1, "database refresh performs I/O on worker");
+        check(scheduler.asyncCalls == 1 && scheduler.jobs.size() == 1, "database refresh performs I/O on worker");
         scheduler.jobs.remove().run();
         check(scheduler.syncCalls == 3 && storage.synchronizations == 0, "database state not applied on worker");
         scheduler.jobs.remove().run();
@@ -1228,6 +1237,13 @@ public final class SecurityChecks {
         check(calls.get() == 1, "privileged key blocked in real listener");
         check(SecureMessaging.load(fixture.toFile(), false, ignored -> {}) == null, "new installation defaults disabled");
         check(Files.readString(fixture.resolve("security.properties")).contains("messaging-enabled=false"), "local key generated without enabling transport");
+        for (String id : List.of("BungeeCord", "proxy", "survival")) {
+            Files.writeString(fixture.resolve("security.properties"), "messaging-enabled=true\nrealm=fixture\nnode-id=" + id
+                + "\nproxy-id=proxy\nnetwork-key=" + Base64.getEncoder().encodeToString(key) + "\n");
+            check((SecureMessaging.load(fixture.toFile(), false, ignored -> {}) != null) == "survival".equals(id),
+                "backend must be distinct from both proxy identifiers: " + id);
+        }
+        Files.delete(fixture.resolve("security.properties"));
         groups.add("H-01 authenticated channel / replay / spoof / bounds / policy / backend listener");
     }
 

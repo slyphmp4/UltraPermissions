@@ -1,21 +1,23 @@
 package me.TechsCode.UltraPermissions.base.networking;
 
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import me.TechsCode.UltraPermissions.base.SpigotTechPlugin;
+import org.bukkit.Bukkit;
 
 public class SpigotNetworkManager {
-   private SpigotTechPlugin plugin;
+   private final NServer local;
    private volatile NetworkData networkData;
-   private volatile String ownIpAddress;
 
-   public SpigotNetworkManager(SpigotTechPlugin var1) {
-      super();
-      this.plugin = var1;
-      var1.getScheduler().runAsync(() -> this.ownIpAddress = PublicIpResolver.resolve());
-      var1.getMessagingService().register(var1x -> {
-         if (var1x.getKey().equals("networking")) {
-            this.networkData = NetworkData.fromJsonObject(var1x.getData());
+   public SpigotNetworkManager(SpigotTechPlugin plugin) {
+      this.local = plugin.getMessagingService().configuredNodeId().map(name -> {
+         String ip = Bukkit.getIp();
+         return new NServer(name, ip == null || ip.isBlank() ? "0.0.0.0" : ip, Bukkit.getPort(), new ArrayList<>());
+      }).orElse(null);
+      plugin.getMessagingService().register(message -> {
+         if ("networking".equals(message.getKey())) {
+            this.networkData = NetworkData.fromJsonObject(message.getData());
          }
       });
    }
@@ -25,29 +27,30 @@ public class SpigotNetworkManager {
    }
 
    public Optional<NServer> getThisServer() {
-      if (this.networkData == null) {
-         return Optional.empty();
+      if (this.local == null) return Optional.empty();
+      // A backend can share its address or use a different local port behind NAT.
+      // The exact name also identifies the recipient of signed proxy messages.
+      NetworkData current = this.networkData;
+      if (current != null) {
+         for (NServer server : current.getServerList()) {
+            if (this.local.getName().equals(server.getName())) return Optional.of(server);
+         }
       }
-
-      int var1 = this.plugin.getBootstrap().getServer().getPort();
-      return this.networkData.getServerList().stream().filter(var2 -> var2.getIp().equals(this.ownIpAddress) && var2.getPort() == var1).findFirst();
+      return Optional.of(this.local);
    }
 
-   public Optional<NServer> getServerFromName(String var1) {
-      return this.networkData == null
-         ? Optional.empty()
-         : this.networkData.getServerList().stream().filter(var1x -> var1x.getName().equalsIgnoreCase(var1)).findFirst();
+   public Optional<NServer> getServerFromName(String name) {
+      if (this.local != null && this.local.getName().equalsIgnoreCase(name)) return getThisServer();
+      return getData().flatMap(data -> data.getServerList().stream()
+         .filter(server -> server.getName().equalsIgnoreCase(name)).findFirst());
    }
 
-   public Optional<ServerList> getServersContains(String var1) {
-      return this.networkData == null
-         ? Optional.empty()
-         : Optional.of(
-            this.networkData.getServerList().stream().filter(var1x -> var1x.getName().contains(var1)).collect(Collectors.toCollection(ServerList::new))
-         );
+   public Optional<ServerList> getServersContains(String text) {
+      return getData().map(data -> data.getServerList().stream().filter(server -> server.getName().contains(text))
+         .collect(Collectors.toCollection(ServerList::new)));
    }
 
-   public Optional<NServer> getServerEqualsPort(int var1) {
-      return this.networkData == null ? Optional.empty() : this.networkData.getServerList().stream().filter(var1x -> var1x.getPort() == var1).findFirst();
+   public Optional<NServer> getServerEqualsPort(int port) {
+      return getData().flatMap(data -> data.getServerList().stream().filter(server -> server.getPort() == port).findFirst());
    }
 }

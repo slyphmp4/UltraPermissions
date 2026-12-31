@@ -23,7 +23,8 @@ public class BungeeSyncingAgent extends SyncingAgent implements BungeeMessagingL
       if (var2.getKey().equals("cache")) {
          ArrayList<ServerInfo> var3 = new ArrayList<>(ProxyServer.getInstance().getServers().values());
          var3.remove(var1);
-         this.plugin.getMessagingService().send(var2, var3.toArray(new ServerInfo[0]));
+         // Passing no explicit targets broadcasts to everyone, including the origin.
+         if (!var3.isEmpty()) this.plugin.getMessagingService().send(var2, var3.toArray(new ServerInfo[0]));
          String var4 = var2.getData().get("model").getAsString();
          String var5 = var2.getData().get("dataKey").getAsString();
          this.executeLocalSynchronization(var4, var5);

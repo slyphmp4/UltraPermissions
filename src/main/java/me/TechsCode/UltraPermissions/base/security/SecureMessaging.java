@@ -56,6 +56,11 @@ public final class SecureMessaging {
             SecureMessaging configured = new SecureMessaging(Base64.getDecoder().decode(p.getProperty("network-key", "")),
                 p.getProperty("realm", ""), p.getProperty("node-id", ""), p.getProperty("proxy-id", ""), System::currentTimeMillis);
             if (proxy && !configured.nodeId.equals(configured.proxyId)) throw new IllegalArgumentException("Proxy identity mismatch");
+            if (!proxy && (configured.nodeId.equalsIgnoreCase(configured.proxyId)
+                    || "BungeeCord".equalsIgnoreCase(configured.nodeId))) {
+                log.accept("Secure proxy messaging disabled: use a distinct backend node-id, different from proxy-id and BungeeCord.");
+                return null;
+            }
             return configured;
         } catch (IOException | RuntimeException invalid) {
             log.accept("Secure proxy messaging disabled: invalid/unreadable security.properties.");

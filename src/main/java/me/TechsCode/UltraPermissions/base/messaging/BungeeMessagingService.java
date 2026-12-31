@@ -25,6 +25,8 @@ public class BungeeMessagingService implements Listener {
 
    public void register(BungeeMessagingListener listener) { listeners.add(listener); }
 
+   public boolean isEnabled() { return security != null; }
+
    @EventHandler
    public void message(PluginMessageEvent event) {
       if (!SecureMessaging.CHANNEL.equals(event.getTag())) return;
