@@ -51,13 +51,35 @@ public class MySQL extends StorageImplementation {
    @Override
    public void update(String key, JsonObject state, WriteCallback callback) {
       // A remote delete between refresh and update must not silently discard local changes.
-      this.create(key, state, callback);
+      key(key);
+      write(upsert(), callback, key, StorageCodec.encode(state));
    }
 
    @Override
    public void create(String key, JsonObject state, WriteCallback callback) {
       key(key);
-      write(upsert(), callback, key, StorageCodec.encode(state));
+      // The UNIQUE key coordinates concurrent creators, even when no player can carry cache messages.
+      write("INSERT INTO " + table() + " (`key`,`value`) VALUES (?,?)", callback, key, StorageCodec.encode(state));
+   }
+
+   @Override
+   protected boolean isDuplicateKey(Exception failure) {
+      return failure instanceof SQLException sql && sql.getErrorCode() == 1062 && "23000".equals(sql.getSQLState());
+   }
+
+   @Override
+   protected int highestNumericKey() {
+      // Only used following a collision. A new INSERT must still win the unique-key race.
+      try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(
+            "SELECT COALESCE(MAX(CAST(`key` AS SIGNED)),0) FROM " + table())) {
+         statement.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
+         try (ResultSet result = statement.executeQuery()) {
+            if (!result.next()) throw new SQLException("Cannot determine highest storage key");
+            return result.getInt(1);
+         }
+      } catch (SQLException failure) {
+         throw new IllegalStateException("Cannot allocate a numeric key for " + table(), failure);
+      }
    }
 
    private String upsert() {

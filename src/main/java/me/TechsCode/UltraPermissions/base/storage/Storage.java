@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 import java.util.function.IntFunction;
 import me.TechsCode.UltraPermissions.base.TechPlugin;
 import me.TechsCode.UltraPermissions.base.reflection.ClassInstanceCreator;
@@ -276,7 +277,56 @@ public abstract class Storage<STORABLE extends Storable> {
    }
 
    public STORABLE createWithNumericId(IntFunction<STORABLE> factory) {
-      return this.plugin.writeModelResult(() -> this.createLocked(factory.apply(this.getNextNumericId())));
+      return this.plugin.writeModelResult(() -> {
+         int candidate = this.getNextNumericId();
+         for (int attempt = 0; attempt < 8; attempt++) {
+            try {
+               return this.createLocked(factory.apply(candidate));
+            } catch (KeyConflict conflict) {
+               int highest = Math.max(candidate, this.implementation.highestNumericKey());
+               candidate = Math.addExact(highest, 1);
+            }
+         }
+         throw new IllegalStateException("Could not reserve a unique ID for " + this.getModelName());
+      });
+   }
+
+   protected static final class KeyConflict extends IllegalStateException {
+      private KeyConflict(String key, Exception cause) {
+         super("Storage key is already in use: " + key, cause);
+      }
+   }
+
+   /** User and registry defaults are only applied by the node that won the initial INSERT. */
+   protected STORABLE createOrLoad(STORABLE value, Consumer<STORABLE> onCreated) {
+      return this.plugin.writeModelResult(() -> {
+         String key = value.getKey();
+         STORABLE present = this.instances.get(key);
+         if (present != null) return present;
+         STORABLE created;
+         try {
+            created = this.createLocked(value);
+         } catch (KeyConflict conflict) {
+            this.implementation.read(key, new ReadCallback() {
+               @Override
+               public void onSuccess(HashMap<String, JsonObject> rows) {
+                  if (rows.size() != 1 || !rows.containsKey(key)) throw conflict;
+                  Storage.this.createInstances(rows);
+                  Storage.this.onDataSynchronization();
+               }
+
+               @Override
+               public void onFailure(Exception failure) {
+                  throw new IllegalStateException("Could not load an existing record for " + key, failure);
+               }
+            });
+            STORABLE existing = this.instances.get(key);
+            if (existing == null) throw conflict;
+            return existing;
+         }
+         onCreated.accept(created);
+         return created;
+      });
    }
 
    private STORABLE createLocked(final STORABLE var1) {
@@ -300,6 +350,7 @@ public abstract class Storage<STORABLE extends Storable> {
          @Override
          public void onFailure(Exception failure) {
             var1.setStorage(null);
+            if (Storage.this.implementation.isDuplicateKey(failure)) throw new KeyConflict(key, failure);
             Storage.this.plugin.log("Could not create '" + key + "' of '" + Storage.this.storable.getName() + "': " + failure.getMessage());
             throw new IllegalStateException("Storage creation failed for " + key, failure);
          }
@@ -308,7 +359,7 @@ public abstract class Storage<STORABLE extends Storable> {
    }
 
    public int getNextNumericId() {
-      return this.instancesView.keySet().stream().mapToInt(Integer::parseInt).max().orElse(0) + 1;
+      return Math.addExact(this.instancesView.keySet().stream().mapToInt(Integer::parseInt).max().orElse(0), 1);
    }
 
    public Class<STORABLE> getModel() {

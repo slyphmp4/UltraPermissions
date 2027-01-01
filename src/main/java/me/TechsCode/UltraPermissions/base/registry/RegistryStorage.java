@@ -16,6 +16,6 @@ public class RegistryStorage extends SimpleStorage<RegistryStorageEntry> {
          }
       }
 
-      return this.create(var1);
+      return this.createOrLoad(var1, created -> {});
    }
 }

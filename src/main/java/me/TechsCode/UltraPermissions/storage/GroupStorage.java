@@ -47,15 +47,15 @@ public class GroupStorage extends Storage<Group> {
 
    Group createWithAvailableKey(Function<String, Group> factory) {
       return this.plugin.writeModelResult(() -> {
-         // Existing files use short keys. Retain the format when a short key is free.
-         for (int attempt = 0; attempt < 16; attempt++) {
-            String key = UUID.randomUUID().toString().substring(0, 4);
-            if (!this.instancesView.containsKey(key)) return this.create(factory.apply(key));
-         }
-         // The persisted holder format distinguishes short group keys from player UUIDs.
-         for (int attempt = 0; attempt < 16; attempt++) {
-            String key = UUID.randomUUID().toString().substring(0, 8);
-            if (!this.instancesView.containsKey(key)) return this.create(factory.apply(key));
+         // Keep both key lengths shorter than a player UUID in the persisted holder format.
+         for (int attempt = 0; attempt < 32; attempt++) {
+            String key = UUID.randomUUID().toString().substring(0, attempt < 16 ? 4 : 8);
+            if (this.instancesView.containsKey(key)) continue;
+            try {
+               return this.create(factory.apply(key));
+            } catch (KeyConflict ignored) {
+               // Another node may have just reserved this key.
+            }
          }
          throw new IllegalStateException("Could not allocate a unique group key");
       });

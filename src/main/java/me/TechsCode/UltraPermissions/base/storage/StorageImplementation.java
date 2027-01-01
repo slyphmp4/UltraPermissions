@@ -23,6 +23,15 @@ public abstract class StorageImplementation {
 
    public abstract void read(String var1, ReadCallback var2);
 
+   /** Multi-writer stores can reject an insert that another node has already committed. */
+   protected boolean isDuplicateKey(Exception failure) {
+      return false;
+   }
+
+   protected int highestNumericKey() {
+      return 0;
+   }
+
    public boolean hasMultiServerSupport() {
       return this.multiServerSupport;
    }

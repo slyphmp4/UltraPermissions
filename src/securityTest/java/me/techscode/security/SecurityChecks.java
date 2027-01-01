@@ -107,6 +107,7 @@ public final class SecurityChecks {
         messaging(fixtures.resolve("config-fixture"));
         remoteCatalogue();
         sqlAndPool();
+        concurrentCreation();
         storageFormats();
         lifecycleAndTranslationReadiness();
         boundedSync();
@@ -675,6 +676,53 @@ public final class SecurityChecks {
 
     public static final class MemoryBackend extends PersistenceBackend {
         public MemoryBackend(TechPlugin<?> plugin, String name) { super(); }
+    }
+
+    public static final class CompetingBackend extends PersistenceBackend {
+        static final Map<String, JsonObject> rows = new HashMap<>();
+        public CompetingBackend(TechPlugin<?> plugin, String name) { super(); }
+        @Override public void read(String key, ReadCallback callback) {
+            var found = new HashMap<String, JsonObject>();
+            if (rows.containsKey(key)) found.put(key, rows.get(key).deepCopy());
+            callback.onSuccess(found);
+        }
+        @Override public void create(String key, JsonObject state, WriteCallback callback) {
+            if (rows.putIfAbsent(key, state.deepCopy()) == null) callback.onSuccess();
+            else callback.onFailure(new SQLIntegrityConstraintViolationException("duplicate", "23000", 1062));
+        }
+        @Override protected boolean isDuplicateKey(Exception error) { return error instanceof SQLIntegrityConstraintViolationException; }
+        @Override protected int highestNumericKey() { return rows.keySet().stream().mapToInt(Integer::parseInt).max().orElse(0); }
+    }
+
+    private static void concurrentCreation() throws Exception {
+        var plugin = allocate(TestPlugin.class);
+        plugin.scheduler = new TestScheduler();
+        var rows = CompetingBackend.rows;
+        rows.clear();
+        try {
+            var ids = new me.TechsCode.UltraPermissions.base.storage.SimpleStorage<>(plugin, "Numbers",
+                PersistedItem.class, CompetingBackend.class, false);
+            rows.put("1", new JsonObject());
+            rows.put("10", new JsonObject());
+            var item = ids.createWithNumericId(id -> {
+                var result = new PersistedItem();
+                result.setKey(Integer.toString(id));
+                result.data.addProperty("local", true);
+                return result;
+            });
+            check(item.getKey().equals("11") && rows.size() == 3 && !rows.get("1").has("local"),
+                "stale numeric id retries above the other writer without replacing its row");
+            rows.clear();
+            var users = new me.TechsCode.UltraPermissions.storage.UserStorage(plugin, CompetingBackend.class);
+            UUID uuid = UUID.randomUUID();
+            rows.put(uuid.toString(), new User(uuid, "Existing", true, new HashMap<>(), "VIP", null, null).getState());
+            var existing = users.registerUser(uuid, "FirstLogin", true);
+            check(existing.isSuperadmin() && existing.getName().equals("Existing") && existing.isLinkedToStorage(),
+                "a concurrent account keeps its authoritative identity and flags");
+            check(existing == users.registerUser(uuid, "Existing", false) && users.getUsers().size() == 1,
+                "repeated login uses one attached account");
+        } finally { rows.clear(); }
+        groups.add("Concurrent creation across independent SQL writers");
     }
 
     public static final class GrantViewFixture extends me.TechsCode.UltraPermissions.gui.GrantGroupsListView {
@@ -1289,7 +1337,8 @@ public final class SecurityChecks {
         check(db.connectionsClosed == 1 && db.statementsClosed == 1 && db.resultsClosed == 1, "SELECT resources closed");
         JsonObject state = new JsonObject(); state.addProperty("name", "O'Neil");
         storage.create(injection, state, write);
-        check(db.sql.contains("VALUES (?,?)") && !db.sql.contains(injection), "INSERT parameterized");
+        check(db.sql.contains("VALUES (?,?)") && !db.sql.contains(injection) && !db.sql.contains("ON DUPLICATE"),
+            "INSERT is parameterized and cannot replace another node's row");
         check(injection.equals(db.parameters.get(1)), "INSERT key bound");
         check(new String(Base64.getDecoder().decode(db.parameters.get(2)), StandardCharsets.UTF_8).equals(state.toString()), "JSON quote preserved");
         storage.update(injection, state, write);

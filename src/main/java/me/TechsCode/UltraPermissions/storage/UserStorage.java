@@ -46,14 +46,9 @@ public class UserStorage extends Storage<User> {
    }
 
    public User registerUser(UUID var1, String var2, boolean var3) {
-      return this.plugin.writeModelResult(() -> {
-         User existing = this.instancesView.get(var1.toString());
-         if (existing != null) return existing;
-
+      return this.createOrLoad(new User(var1, var2, false, new HashMap<>(), null, null, null), created -> {
          UltraPermissionsAPI api = (UltraPermissionsAPI)this.plugin;
-         User created = this.create(new User(var1, var2, false, new HashMap<>(), null, null, null));
          if (var3) api.getGroups().defaults(true).forEach(created::addGroup);
-         return created;
       });
    }
 }
