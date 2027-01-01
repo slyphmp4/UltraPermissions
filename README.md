@@ -5,17 +5,15 @@
 <p align="center">
 <a href="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml"><img src="https://github.com/slyphmp4/UltraPermissions/actions/workflows/ci.yml/badge.svg" alt="Build and verify"></a>
 <a href="https://github.com/slyphmp4/UltraPermissions/releases"><img src="https://img.shields.io/github/v/release/slyphmp4/UltraPermissions" alt="Release"></a>
-<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.4-268c84" alt="Minecraft target through 26.4">
+<img src="https://img.shields.io/badge/Minecraft-up%20to%2026.4.1-268c84" alt="Minecraft 26.4.1">
 <img src="https://img.shields.io/badge/build-JDK%2021-268c84" alt="JDK 21">
 </p>
 
 # UltraPermissions
 
-Manage Minecraft permissions, groups and ranks through commands and the original TechsCode graphical editor. **5.6.21** fixes permission expiry, delegation and persistence and updates the bundled libraries. See the [release notes](docs/releases/5.6.21.md).
+Manage Minecraft permissions, groups and ranks with commands and the original TechsCode graphical editor. **[UltraPermissions 5.6.22](docs/releases/5.6.22.md)** adds Minecraft 26.4.1 support, fixes scoped inheritance and protects new records when several servers write to one database.
 
-A configured but unavailable permissions store now stops server/proxy startup with recovery instructions instead of loading old local rights. Independent chat update notices and verified GitHub downloads remain available.
-
-These are application-security and reliability fixes; no claim of absolute safety or virus removal is made.
+**Minecraft 26.4.1 requires Java 25.** The [compatibility matrix](docs/COMPATIBILITY.md) lists the tested versions of Paper, Cardboard and Folia, plus separate Spigot and BungeeCord checks. Test Paper build 94 (BETA) on a copy of your server before deploying it.
 
 ## Features
 
@@ -33,12 +31,10 @@ These are application-security and reliability fixes; no claim of absolute safet
 
 ## Download and install
 
-1. Download **UltraPermissions.jar** from [Releases](https://github.com/slyphmp4/UltraPermissions/releases). Do not install `UltraPermissions-sources.jar` on the server.
-2. Place the JAR in `plugins`, remove any other copy of UltraPermissions from that folder, then restart the server.
-3. To start administration, run **from the console** `upc AddSuperAdmin YourName` after that player has joined and has a registered user record, then open `/uperms`.
-4. For a network or MySQL, follow the [configuration guide](docs/CONFIGURATION.md). Every node must use this security version.
-
-**Minecraft Java Edition: compatibility through 26.4.** One plugin JAR is checked on Paper 1.20.1, 1.20.6, 1.21.11, 26.1.2, 26.2, 26.3, 26.4 (ALPHA), Cardboard 26.4.0, Folia 26.3 with Java 17, 21 or 25 as appropriate. Earlier server versions and proxy support are described in the [compatibility matrix](docs/COMPATIBILITY.md). Application classes target Java 17; builds use JDK 21. This source tree targets version 5.6.21; check GitHub Releases for the latest published stable version.
+1. Download **UltraPermissions.jar** from [Releases](https://github.com/slyphmp4/UltraPermissions/releases). The sources JAR and Gradle ZIP are for developers.
+2. Stop the server and back up the UltraPermissions folder and any shared database. Keep one copy of the plugin JAR in `plugins` and restart the server.
+3. After the player joins, run `upc AddSuperAdmin YourName` **in the console**. The player can then open `/uperms`.
+4. On a network, update all nodes together. Check the [MySQL and proxy settings](docs/CONFIGURATION.md) before restarting.
 
 ## Commands and permissions
 
@@ -69,7 +65,7 @@ On its first run, the Wrapper downloads Gradle 9.9.4 and verifies its SHA-256. P
 
 GitHub Actions performs clean builds on **Ubuntu and Windows / JDK 21**. `verifyComponents` checks dependency hashes, JAR contents, exclusion of server APIs and test classes from the plugin, resources, version metadata, the Java target and **7085 API contracts**. `verifySecurityFixes` checks forged/replayed messages, SQL parameter binding, pool failure, GUI sessions, item codecs, TLS policy and administrative command branches. Network connections and OS process execution are blocked in the test JVM.
 
-One JAR runs on seven pinned Paper versions, **Folia 26.3** and **Cardboard 26.4.0** in Docker. Two loopback clients exercise menus, chat input and permissions on both 26.4 targets and in separate Folia regions. The runtime containers have no external network access. See the [compatibility matrix](docs/COMPATIBILITY.md). A `v<version>` tag triggers release CI, which attaches the verified JAR, sources, complete project and SHA-256 checksums after the checks pass.
+CI runs the same JAR on eight Paper versions, two Fabric + Cardboard combinations and Folia 26.3. Two local clients exercise menus, chat input and permissions on Paper and Cardboard for 26.4 and 26.4.1, and in separate Folia regions. The runtime containers have no external network access. A `v<version>` tag triggers publication of the verified JAR, sources, Gradle project, compatibility reports and SHA-256 checksums after all checks pass.
 
 ## Credits and licenses
 

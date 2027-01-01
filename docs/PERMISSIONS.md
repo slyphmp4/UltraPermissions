@@ -23,7 +23,7 @@ Other administrative operations use the internal superadmin flag. These two comm
 
 ## Delegating groups
 
-In the group GUI, configure which groups may be assigned and the maximum assignment duration (grant groups). A user with such an active group receives limited `/upc` access:
+Configure delegable groups and maximum durations in the group editor. A player can use the following `/upc` branches while their directly assigned group is active on the current server and in the current world.
 
 - `AddGroup`: only approved groups and allowed durations.
 - `listGroupPermissions`, `listPlayerPermissions`: list viewing.
@@ -32,6 +32,14 @@ Delegation does not grant the GUI editor, user creation, suffix editing or other
 
 ## Permission evaluation
 
-Permissions can be assigned to users and groups, inherited, and scoped by world/server/time. `example.node` is a grant; `-example.node` is a denial. Wildcards, group priority, personal permissions, Bukkit defaults/OP and the negative-override setting participate in lookup. For conflicts, inspect the result in the permission logger rather than drawing a conclusion from a single wildcard.
+`example.node` grants a permission and `-example.node` denies it. Only unexpired rules and memberships matching the current server and world apply. A scoped group can inherit a global parent. At every link, each server or world restriction on the parent must match the child. Incompatible links stay saved but are inactive.
+
+For a regular player, Bukkit checks the exact node first. For `example.deep.node`, the wildcard order is `*`, `example.*`, `example.deep.*`, then `example.deep.node.*`. The first match decides the result.
+
+1. For each candidate, Bukkit attachments take precedence over stored rules.
+2. Among stored rules for that candidate, personal rules come first, then directly assigned groups by priority (`1` is highest), then inherited groups. If the same user or group both grants and denies the same candidate, the denial wins.
+3. Bukkit defaults are used only if no rule matched and the setting is enabled. Changes to this setting take effect immediately.
+
+Operators normally pass permission checks. With negative overrides enabled, a matching personal denial can block an operator, including a scoped wildcard such as `-example.*`. An exact personal grant takes precedence over that wildcard. Check the permission log to see which rule determined the result.
 
 The console and trusted plugins with API access form an administrative trust boundary. A shared cluster HMAC key implies trust in every holder. Players must not have access to the MySQL account or the Registry/mysql.properties/security.properties files.

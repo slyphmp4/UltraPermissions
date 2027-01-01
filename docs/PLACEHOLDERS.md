@@ -4,6 +4,10 @@
 
 Vault provides the permissions/chat integration; PlaceholderAPI and MVdWPlaceholderAPI expose data to compatible plugins. NametagEdit handles name/prefix display when the integration is present. Install these plugins separately when needed; do not copy compile-only API files from the source project onto the server.
 
+## Vault
+
+The `OfflinePlayer` methods use the UUID, even after a name change. A null world selects rules without a world restriction. Repeating an active grant or group assignment preserves its expiry. Removing a permission matches its sign, server and world, so removing a world-specific rule leaves a global rule intact.
+
 ## PlaceholderAPI
 
 Identifier: `uperms`. Base placeholders:
@@ -25,4 +29,16 @@ Identifier: `uperms`. Base placeholders:
 
 The plugin's native template format uses `{Prefix}`, `{Rank}`, `{Rank_timer}` and the corresponding names from the list, depending on the place of use. A PlaceholderAPI request must have a user context; values depend on the world/server and active groups.
 
-Additional query forms supported by the handler: `has_group_<group>`, `has_permission_<node>`, `permission_timer_<node>`, `inherits_group_<group>`, `rank_timer_<group>`. They require an existing user/object; the integration plugin supplies the request context. The full Minecraft/placeholder runtime is not executed in offline CI.
+### Queries for a specific group or permission
+
+| Example | Result |
+|---|---|
+| `%uperms_has_group_vip_one%` | `true` for active direct membership, otherwise `false` |
+| `%uperms_inherits_group_vip_one%` | `direct`, `indirect` or an empty string |
+| `%uperms_has_permission_vip.some_test%` | `true` or `false`, including inherited and wildcard rules |
+| `%uperms_rank_timer_vip_one%` | Remaining direct membership time |
+| `%uperms_rank_timer_detailed_vip_one%` | The same timer with more detail |
+| `%uperms_permission_timer_vip.some_test%` | Timer for an exact personal rule |
+| `%uperms_User_Test_permission_timer_vip.some_test%` | Personal rule timer for the saved user `User_Test` in the request context |
+
+Names and nodes can contain underscores. For offline requests only rules without a world restriction apply. A timer for a specific group or node returns an empty string if no current assignment matches, including inherited-only membership. An active assignment with no expiry shows the localized permanent label. A personal denial can also have a timer. Use `has_permission` to check access.
