@@ -51,7 +51,7 @@ public abstract class UpermsPlaceholder {
       Group[] var4 = var1.getActiveGroups()
          .bestToWorst()
          .servers(true, var2 != null ? var2.getName() : null)
-         .worlds(true, var3 != null ? var3.getWorld().getName() : "*")
+         .worlds(true, var3 != null && var3.getWorld() != null ? var3.getWorld().getName() : null)
          .toArray(new Group[0]);
       return this.replace(var3, var1, var4);
    }

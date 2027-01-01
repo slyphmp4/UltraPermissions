@@ -3,6 +3,16 @@ package me.TechsCode.UltraPermissions;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Collection;
+import me.TechsCode.UltraPermissions.internal.Node;
+import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.LookupOutcome;
+import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.BlankCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.DefaultPermissionCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.DefinedPermissionCheck;
+import me.TechsCode.UltraPermissions.internal.lookup.checks.OperatorLookupCheck;
+import org.bukkit.OfflinePlayer;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,6 +41,53 @@ public class CachedPlayerPermissionProvider {
       this.thisServer = plugin.getThisServer();
    }
 
+   /** Keep Vault and PlaceholderAPI checks consistent, including offline/global queries. */
+   public boolean check(OfflinePlayer profile, User user, String world, String node) {
+      return this.lookup(profile, user == null ? null : user.getUuid(), world, node,
+         this.plugin.isDefaultPermissionsEnabled(), new BlankCheck()).getResult();
+   }
+
+   public LookupOutcome lookup(OfflinePlayer profile, UUID uuid, String world, String node,
+                               boolean defaults, LookupCheck attachment) {
+      if (node == null || node.isBlank()) return new LookupOutcome(false, null);
+      String scope = world == null || world.isEmpty() ? null : world;
+      return this.plugin.readRegionalModel(() -> {
+         PermissionList rules = uuid == null ? new PermissionList() : this.retrieveLocked(uuid, scope);
+         LookupCheck[] checks = {
+            profile == null ? new BlankCheck() : new OperatorLookupCheck(plugin, profile, scope).prepare(false),
+            attachment, candidate -> DefinedPermissionCheck.evaluate(rules, candidate)
+         };
+         return decide(profile, node, defaults, checks);
+      });
+   }
+
+   /** Evaluate one enumeration against one scope. The index lives only for this call. */
+   public Map<String, LookupOutcome> lookupAll(OfflinePlayer profile, String world, boolean defaults,
+                                              LookupCheck attachment, Collection<String> names) {
+      return this.plugin.readRegionalModel(() -> {
+         String scope = world == null || world.isEmpty() ? null : world;
+         PermissionList rules = this.retrieveLocked(profile.getUniqueId(), scope);
+         LookupCheck[] checks = {
+            new OperatorLookupCheck(plugin, profile, scope).prepare(true),
+            attachment, DefinedPermissionCheck.indexed(rules)
+         };
+         Map<String, LookupOutcome> results = new LinkedHashMap<>();
+         for (String name : names) {
+            if (name != null && !name.isBlank()) results.put(name, decide(profile, name, defaults, checks));
+         }
+         return results;
+      });
+   }
+
+   private static LookupOutcome decide(OfflinePlayer profile, String node, boolean defaults, LookupCheck[] checks) {
+      LookupOutcome explicit = PermissionLookup.resolve(new Node(node), checks);
+      if (!explicit.hasSource() && defaults && profile != null) {
+         LookupOutcome fallback = new DefaultPermissionCheck(profile).perform(node);
+         if (fallback != null) return fallback;
+      }
+      return explicit;
+   }
+
    public PermissionList retrieve(UUID uuid, String world) {
       return this.plugin.readRegionalModel(() -> this.retrieveLocked(uuid, world));
    }
@@ -53,9 +110,11 @@ public class CachedPlayerPermissionProvider {
       GroupList groups = found.get().getActiveGroups()
          .servers(true, server).worlds(true, world)
          .getWithRecursiveInherits().servers(true, server).worlds(true, world);
-      ArrayList<Holder> holders = new ArrayList<>(groups.holders());
+      ArrayList<Holder> holders = new ArrayList<>(groups.size() + 1);
       holders.add(Holder.fromUser(found.get()));
-      PermissionList resolved = this.plugin.getPermissions().holder(holders).servers(true, server).worlds(true, world);
+      holders.addAll(groups.holders());
+      PermissionList resolved = PermissionSnapshot.byHolder(this.plugin.getPermissions(), holders)
+         .servers(true, server).worlds(true, world);
       PermissionSnapshot snapshot = PermissionSnapshot.of(found.get(), resolved, now);
       cache.put(uuid, new CacheEntry(snapshot.permissions(), world, snapshot.validUntil()));
       return snapshot.permissions();

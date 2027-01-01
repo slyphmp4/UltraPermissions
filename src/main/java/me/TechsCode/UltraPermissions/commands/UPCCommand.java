@@ -443,30 +443,29 @@ public class UPCCommand extends Command {
                      (var3, var4, var5) -> {
                         ArgumentValue<Group> var6 = var1xx.getValue(var5);
                         if (!this.isValidGroup(var3, var6)) return;
-                        ArgumentValue var7 = var2.getValue(var5);
-                        if (this.plugin.getGroups().name((String)var7.get()).isPresent()) {
-                           var3.sendMessage(this.plugin.getPrefix() + COPY_GROUP_UNSUCCESSFUL.get().replace("%group%", (CharSequence)var7.get()));
+                        String name = var2.getValue(var5).get();
+                        if (name.isBlank() || name.chars().anyMatch(Character::isWhitespace)) {
+                           var3.sendMessage(this.plugin.getPrefix() + CREATE_GROUP_NO_SPACES.get());
+                        } else if (name.contains("&") || name.contains("§")) {
+                           var3.sendMessage(this.plugin.getPrefix() + CREATE_GROUP_NO_COLORS.get());
+                        } else if (this.plugin.getGroups().name(name).isPresent()) {
+                           var3.sendMessage(this.plugin.getPrefix() + COPY_GROUP_UNSUCCESSFUL.get().replace("%group%", name));
                         } else {
-                           Group copy = this.plugin
-                              .newGroup((String)var7.get())
-                              .setIcon(((Group)var6.get()).getIcon())
-                              .setPrefix(((Group)var6.get()).getPrefix().orElse(null))
-                              .setSuffix(((Group)var6.get()).getSuffix().orElse(null))
-                              .setServer(((Group)var6.get()).getServer().orElse(null))
-                              .setWorld(((Group)var6.get()).getWorld().orElse(null))
+                           Group source = var6.get();
+                           // A copy must not automatically grant itself to new users.
+                           Group copy = this.plugin.newGroup(name)
+                              .setIcon(source.getIcon())
+                              .setPriority(source.getPriority())
+                              .setPrefix(source.getPrefix().orElse(null))
+                              .setSuffix(source.getSuffix().orElse(null))
+                              .setServer(source.getServer().orElse(null))
+                              .setWorld(source.getWorld().orElse(null))
                               .create();
-
-                           for (Permission var10 : ((Group)var6.get()).getPermissions()) {
-                              copy
-                                 .newPermission(var10.getName())
-                                 .setExpiration(var10.getExpiration())
-                                 .setServer(var10.getServer().orElse(null))
-                                 .setWorld(var10.getWorld().orElse(null))
-                                 .setPositive(var10.isPositive())
-                                 .create();
-                           }
-
-                           ((Group)var6.get()).getActiveInheritedGroups().forEach(copy::addInheritance);
+                           copy.setDamage(source.getDamage());
+                           copy.setModelId(source.getModelId());
+                           if (source.getFormat() != null) copy.setFormat(source.getFormat());
+                           source.getPermissions().forEach(rule -> rule.copyTo(copy));
+                           source.getActiveInheritedGroups().forEach(copy::addInheritance);
 
                            var3.sendMessage(
                               this.plugin.getPrefix()
@@ -1387,7 +1386,8 @@ public class UPCCommand extends Command {
                   String var6 = var1xx.getValue(var5).get();
                   String var7 = var2.getValue(var5).get();
                   if (var6.equalsIgnoreCase(var7)) {
-                     var3.sendMessage(this.plugin.getPrefix() + TRANSFER_SOURCES_EQUAL);
+                     var3.sendMessage(this.plugin.getPrefix() + TRANSFER_SOURCES_EQUAL.get());
+                     return;
                   }
 
                   if (var6.equals("File") && var7.equals("MySQL")) {

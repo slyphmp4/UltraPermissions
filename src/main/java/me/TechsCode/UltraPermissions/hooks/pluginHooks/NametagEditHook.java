@@ -1,7 +1,8 @@
 package me.TechsCode.UltraPermissions.hooks.pluginHooks;
 
-import com.nametagedit.plugin.NametagEdit;
-import java.util.Optional;
+import java.lang.reflect.Method;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.networking.NServer;
 import me.TechsCode.UltraPermissions.events.group.GroupPrefixChangeEvent;
@@ -23,139 +24,66 @@ import org.bukkit.plugin.Plugin;
 
 public class NametagEditHook implements Listener {
    private final UltraPermissions plugin;
-   private final NServer thisServer;
-   private volatile boolean hookAvailable = true;
+   private final Object api;
+   private final Method setNametag;
+   private volatile boolean available = true;
 
-   public NametagEditHook(UltraPermissions var1) {
-      super();
-      this.plugin = var1;
-      this.thisServer = var1.getThisServer().orElse(null);
-      Bukkit.getPluginManager().registerEvents(this, (Plugin)var1.getBootstrap());
-      var1.getScheduler().runTaskLater(() -> var1.getUsers().stream().filter(var0 -> Bukkit.getPlayer(var0.getUuid()) != null).forEach(var1xx -> {
-         if (this.isEnabled()) {
-            String var2 = this.color(new PrefixPlaceholder().get(var1xx, this.thisServer));
-            String var3 = this.color(new SuffixPlaceholder().get(var1xx, this.thisServer));
-            this.callFor(var1xx, () -> NametagEdit.getApi().setNametag(var1xx.getName(), var2.equals("") ? "" : var2 + " ", var3.equals("") ? "" : " " + var3));
-         }
-      }), 5L);
-   }
-
-   private boolean isEnabled() {
-      // An optional provider may be disabled/reloaded after this listener was registered.
-      return this.hookAvailable && Bukkit.getPluginManager().isPluginEnabled("NametagEdit")
-         && this.plugin.getVisualRegistry().get().isEditingNametags();
-   }
-
-   @EventHandler
-   public void onJoin(PlayerJoinEvent var1) {
-      if (this.isEnabled()) {
-         Optional var2 = this.plugin.getUserStorage().getUsers().uuid(var1.getPlayer().getUniqueId());
-         if (var2.isPresent()) {
-            this.plugin.getScheduler().runTaskLater(() -> {
-               if (!this.isEnabled()) return;
-               String var2x = this.color(new PrefixPlaceholder().get((User)var2.get(), this.thisServer));
-               String var3 = this.color(new SuffixPlaceholder().get((User)var2.get(), this.thisServer));
-               this.callFor((User)var2.get(), () -> NametagEdit.getApi().setNametag(((User)var2.get()).getName(), var2x.equals("") ? "" : var2x + " ", var3.equals("") ? "" : " " + var3));
-            }, 5L);
-         }
-      }
-   }
-
-   @EventHandler
-   public void onUserPrefixChange(UserPrefixChangeEvent var1) {
-      if (this.isEnabled()) {
-         Optional var2 = Optional.ofNullable(Bukkit.getPlayer(var1.getUser().getUuid()));
-         String var3 = this.color(new PrefixPlaceholder().get(var1.getUser(), this.thisServer));
-         if (var2.isPresent()) {
-            this.callFor(var1.getUser(), () -> NametagEdit.getApi().setPrefix(var1.getUser().getName(), var3.equals("") ? "" : var3 + " "));
-         }
-      }
-   }
-
-   @EventHandler
-   public void onUserSuffixChange(UserSuffixChangeEvent var1) {
-      if (this.isEnabled()) {
-         Optional var2 = Optional.ofNullable(Bukkit.getPlayer(var1.getUser().getUuid()));
-         String var3 = this.color(new SuffixPlaceholder().get(var1.getUser(), this.thisServer));
-         if (var2.isPresent()) {
-            this.callFor(var1.getUser(), () -> NametagEdit.getApi().setSuffix(var1.getUser().getName(), var3.equals("") ? "" : " " + var3));
-         }
-      }
-   }
-
-   @EventHandler
-   public void onGroupPrefixChange(GroupPrefixChangeEvent var1) {
-      if (this.isEnabled()) {
-         var1.getGroup().getUsers().forEach(var1x -> Optional.ofNullable(Bukkit.getPlayer(var1x.getUuid())).ifPresent(var2 -> {
-            String var3 = this.color(new PrefixPlaceholder().get(var1x, this.thisServer));
-            this.callFor(var1x, () -> NametagEdit.getApi().setPrefix(var2, var3.equals("") ? "" : var3 + " "));
-         }));
-      }
-   }
-
-   @EventHandler
-   public void onGroupSuffixChange(GroupSuffixChangeEvent var1) {
-      if (this.isEnabled()) {
-         var1.getGroup().getUsers().forEach(var1x -> Optional.ofNullable(Bukkit.getPlayer(var1x.getUuid())).ifPresent(var2 -> {
-            String var3 = this.color(new SuffixPlaceholder().get(var1x, this.thisServer));
-            this.callFor(var1x, () -> NametagEdit.getApi().setSuffix(var2, var3.equals("") ? "" : " " + var3));
-         }));
-      }
-   }
-
-   @EventHandler
-   public void onGroupAdd(UserGroupAddedEvent var1) {
-      if (this.isEnabled()) {
-         Optional var2 = Optional.ofNullable(var1.getUser());
-         if (var2.isPresent()) {
-            this.plugin.getScheduler().runTaskLater(() -> {
-               if (!this.isEnabled()) return;
-               String var2x = this.color(new PrefixPlaceholder().get((User)var2.get(), this.thisServer));
-               String var3 = this.color(new SuffixPlaceholder().get((User)var2.get(), this.thisServer));
-               this.callFor((User)var2.get(), () -> NametagEdit.getApi().setNametag(((User)var2.get()).getName(), var2x.equals("") ? "" : var2x + " ", var3.equals("") ? "" : " " + var3));
-            }, 5L);
-         }
-      }
-   }
-
-   @EventHandler
-   public void onGroupRemove(UserGroupRemovedEvent var1) {
-      if (this.isEnabled()) {
-         Optional var2 = Optional.ofNullable(var1.getUser());
-         if (var2.isPresent()) {
-            this.plugin.getScheduler().runTaskLater(() -> {
-               if (!this.isEnabled()) return;
-               String var2x = this.color(new PrefixPlaceholder().get((User)var2.get(), this.thisServer));
-               String var3 = this.color(new SuffixPlaceholder().get((User)var2.get(), this.thisServer));
-               this.callFor((User)var2.get(), () -> NametagEdit.getApi().setNametag(((User)var2.get()).getName(), var2x.equals("") ? "" : var2x + " ", var3.equals("") ? "" : " " + var3));
-            }, 5L);
-         }
-      }
-   }
-
-   private void callFor(User user, Runnable action) {
-      if (!this.plugin.isFolia()) {
-         this.callSafely(action);
-         return;
-      }
-      Player player = Bukkit.getPlayer(user.getUuid());
-      if (player != null) this.plugin.runForIfNeeded(player, () -> {
-         if (player.isOnline()) this.callSafely(action);
-      });
-   }
-
-   private void callSafely(Runnable action) {
-      if (!this.isEnabled()) return;
+   public NametagEditHook(UltraPermissions plugin) {
+      this.plugin = plugin;
+      // Use the optional provider's public API from its own class loader. No old
+      // NametagEdit implementation has to be bundled or loaded at compile time.
+      Plugin provider = Bukkit.getPluginManager().getPlugin("NametagEdit");
+      if (provider == null) throw new IllegalStateException("NametagEdit is unavailable");
       try {
-         action.run();
-      } catch (LinkageError | RuntimeException unavailable) {
-         this.hookAvailable = false;
-         this.plugin.log("NametagEdit integration disabled ("
-            + unavailable.getClass().getSimpleName() + "); core permissions remain available.");
+         Method getter = provider.getClass().getMethod("getApi");
+         this.api = getter.invoke(provider);
+         if (this.api == null) throw new IllegalStateException("NametagEdit is not ready");
+         this.setNametag = getter.getReturnType().getMethod("setNametag", Player.class, String.class, String.class);
+      } catch (ReflectiveOperationException failure) {
+         throw new IllegalStateException("Unsupported NametagEdit API", failure);
+      }
+      Bukkit.getPluginManager().registerEvents(this, plugin.getBootstrap());
+      Bukkit.getOnlinePlayers().forEach(this::schedule);
+   }
+
+   public void unhook() {
+      this.available = false;
+      HandlerList.unregisterAll(this);
+   }
+
+   private void schedule(User user) {
+      if (!this.available || user == null) return;
+      Player player = Bukkit.getPlayer(user.getUuid());
+      if (player != null) this.schedule(player);
+   }
+
+   private void schedule(Player player) {
+      if (!this.available) return;
+      this.plugin.getSpigotScheduler().runForLater(player, () -> {
+         if (!this.available || !player.isOnline() || !Bukkit.getPluginManager().isPluginEnabled("NametagEdit")
+               || !this.plugin.getVisualRegistry().get().isEditingNametags()) return;
+         this.plugin.getUsers().uuid(player.getUniqueId()).ifPresent(user -> this.update(player, user));
+      }, 5L);
+   }
+
+   private void update(Player player, User user) {
+      try {
+         NServer server = this.plugin.getThisServer().orElse(null);
+         String prefix = ChatColor.translateAlternateColorCodes('&', new PrefixPlaceholder().get(user, server));
+         String suffix = ChatColor.translateAlternateColorCodes('&', new SuffixPlaceholder().get(user, server));
+         this.setNametag.invoke(this.api, player, prefix.isEmpty() ? "" : prefix + " ", suffix.isEmpty() ? "" : " " + suffix);
+      } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+         this.available = false;
+         this.plugin.log("NametagEdit integration disabled (" + unavailable.getClass().getSimpleName() + ").");
       }
    }
 
-   private String color(String var1) {
-      return ChatColor.translateAlternateColorCodes('&', var1);
-   }
+   @EventHandler public void onJoin(PlayerJoinEvent event) { this.schedule(event.getPlayer()); }
+   @EventHandler public void onWorldChange(PlayerChangedWorldEvent event) { this.schedule(event.getPlayer()); }
+   @EventHandler public void onUserPrefixChange(UserPrefixChangeEvent event) { this.schedule(event.getUser()); }
+   @EventHandler public void onUserSuffixChange(UserSuffixChangeEvent event) { this.schedule(event.getUser()); }
+   @EventHandler public void onGroupPrefixChange(GroupPrefixChangeEvent event) { event.getGroup().getUsers().forEach(this::schedule); }
+   @EventHandler public void onGroupSuffixChange(GroupSuffixChangeEvent event) { event.getGroup().getUsers().forEach(this::schedule); }
+   @EventHandler public void onGroupAdd(UserGroupAddedEvent event) { this.schedule(event.getUser()); }
+   @EventHandler public void onGroupRemove(UserGroupRemovedEvent event) { this.schedule(event.getUser()); }
 }

@@ -39,10 +39,8 @@ public abstract class TechPlugin<BOOTSTRAP> {
    private static TechPlugin instance;
 
    private boolean checkProxyVersion() {
-      return this.getVersion().contains("1.16")
-         || this.getVersion().contains("1.17")
-         || this.getVersion().contains("1.18")
-         || this.getVersion().contains("1.19");
+      // getVersion() here is the plugin version. Ask the proxy for its highest game protocol.
+      return net.md_5.bungee.api.ProxyServer.getInstance().getProtocolVersion() >= 735;
    }
 
    public TechPlugin(BOOTSTRAP var1) {

@@ -1,16 +1,14 @@
 package me.TechsCode.UltraPermissions.base.storage.implementations;
 
 import java.io.File;
-import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.HashMap;
 import me.TechsCode.UltraPermissions.base.TechPlugin;
 import me.TechsCode.UltraPermissions.base.fileconf.FileConfiguration;
 import me.TechsCode.UltraPermissions.base.storage.ReadCallback;
 import me.TechsCode.UltraPermissions.base.storage.StorageImplementation;
 import me.TechsCode.UltraPermissions.base.storage.WriteCallback;
-import me.TechsCode.UltraPermissions.dependencies.commons.codec.binary.Base64;
 import me.TechsCode.UltraPermissions.dependencies.gson.JsonObject;
-import me.TechsCode.UltraPermissions.dependencies.gson.JsonParser;
 
 public class LocalFile extends StorageImplementation {
    private File file;
@@ -34,12 +32,12 @@ public class LocalFile extends StorageImplementation {
 
    @Override
    public void update(String var1, JsonObject var2, WriteCallback var3) {
-      String encoded = Base64.encodeBase64String(var2.toString().getBytes(StandardCharsets.UTF_8));
+      String encoded = StorageCodec.encode(var2);
       this.saveChange(var1, encoded, var3);
    }
 
    private void saveChange(String key, String value, WriteCallback callback) {
-      synchronized (this.configuration) {
+      synchronized (this) {
          Object previous = this.configuration.get(key);
          try {
             this.configuration.set(key, value);
@@ -53,31 +51,33 @@ public class LocalFile extends StorageImplementation {
       }
    }
 
-   @Override
-   public void read(String var1, ReadCallback var2) {
-      synchronized (this.configuration) {
+   // Only for the offline transfer. Publish a whole table with one atomic file replacement.
+   void replaceRows(Map<String, JsonObject> rows) {
+      synchronized (this) {
+         FileConfiguration next = new FileConfiguration(this.plugin, this.file);
+         for (String key : java.util.Set.copyOf(next.getKeys(false))) next.set(key, null);
+         rows.forEach((key, state) -> next.set(key, StorageCodec.encode(state)));
+         next.save();
+         this.configuration = next;
+      }
+   }
+
+   HashMap<String, JsonObject> rows(String key) {
+      synchronized (this) {
          HashMap<String, JsonObject> rows = new HashMap<>();
          try {
-            java.util.Set<String> keys = "*".equals(var1) ? this.configuration.getKeys(false)
-               : this.configuration.get(var1) == null ? java.util.Set.of() : java.util.Set.of(var1);
-            for (String key : keys) {
-               String value = this.configuration.getString(key);
-               if (value == null) {
-                  throw new IllegalStateException("Missing value for key " + key);
-               }
-               if (Base64.isBase64(value)) {
-                  value = new String(Base64.decodeBase64(value), StandardCharsets.UTF_8);
-               }
-               var json = JsonParser.parseString(value);
-               if (json == null || !json.isJsonObject()) {
-                  throw new IllegalStateException("Invalid storage value for key " + key);
-               }
-               rows.put(key, json.getAsJsonObject());
-            }
+            java.util.Set<String> keys = "*".equals(key) ? this.configuration.getKeys(false)
+               : this.configuration.get(key) == null ? java.util.Set.of() : java.util.Set.of(key);
+            for (String id : keys) rows.put(id, StorageCodec.decode(this.configuration.getString(id)));
          } catch (RuntimeException malformed) {
             throw new IllegalStateException("Cannot load storage " + this.file + "; original data was not changed", malformed);
          }
-         var2.onSuccess(rows);
+         return rows;
       }
+   }
+
+   @Override
+   public void read(String key, ReadCallback callback) {
+      callback.onSuccess(rows(key));
    }
 }

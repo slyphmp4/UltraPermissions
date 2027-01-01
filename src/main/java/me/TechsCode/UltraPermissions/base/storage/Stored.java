@@ -46,9 +46,9 @@ public class Stored<T extends Storable> {
          return Optional.empty();
       }
 
-      Optional<T> var2 = var1.get().stream().filter(var1x -> var1x.getKey().equals(this.key)).findFirst();
-      var2.ifPresent(var1x -> this.cache = (T)var1x);
-      return var2;
+      T found = var1.findByKey(this.key);
+      this.cache = found;
+      return Optional.ofNullable(found);
    }
 
    public boolean isPresent() {

@@ -9,6 +9,8 @@ public class RegistryStorageEntry extends Storable {
    private volatile JsonObject value;
    private volatile RegistryStorable storable;
 
+   private RegistryStorageEntry() {}
+
    public RegistryStorageEntry(String var1, JsonObject var2) {
       super();
       this.key = var1;

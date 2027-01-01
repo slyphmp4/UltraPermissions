@@ -1,99 +1,97 @@
 package me.TechsCode.UltraPermissions.migration;
 
+import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Optional;
-import java.util.Set;
+import java.util.Comparator;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.Collectors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.storage.objects.PermissionHolder;
-import me.TechsCode.UltraPermissions.storage.objects.User;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.LuckPermsProvider;
-import net.luckperms.api.cacheddata.CachedMetaData;
 import net.luckperms.api.model.group.Group;
 import net.luckperms.api.node.NodeType;
 import net.luckperms.api.node.types.PermissionNode;
-import net.luckperms.api.query.QueryOptions;
 
 public class LuckPermsMigration extends MigrationAssistant {
-   public LuckPermsMigration() {
-      super();
-   }
-
    @Override
-   public void migrate(UltraPermissions var1, Runnable var2) {
-      LuckPerms var3 = LuckPermsProvider.get();
-      HashMap<Group, me.TechsCode.UltraPermissions.storage.objects.Group> var4 = new HashMap<>();
-      List<Group> var5 = var3.getGroupManager()
-         .getLoadedGroups()
-         .stream()
-         .sorted(
-            (var0, var1x) -> var0.getWeight().isPresent() && var1x.getWeight().isPresent() ? var0.getWeight().getAsInt() - var1x.getWeight().getAsInt() : 0
-         )
-         .collect(Collectors.toList());
-      int var6 = 1;
-
-      for (Group var8 : var5) {
-         CachedMetaData var9 = var8.getCachedData().getMetaData();
-         me.TechsCode.UltraPermissions.storage.objects.Group var10 = var1.newGroup(var8.getName())
-            .setDefault(var8.getName().equals("default"))
-            .setPrefix(var9.getPrefix())
-            .setSuffix(var9.getSuffix())
-            .setPriority(var6)
-            .create();
-         this.addNodes(var10, var8.getNodes(NodeType.PERMISSION));
-         var4.put(var8, var10);
-         var6++;
+   public void migrate(UltraPermissions plugin, Runnable complete) {
+      LuckPerms source = LuckPermsProvider.get();
+      MigrationData data = new MigrationData(plugin);
+      await(source.getGroupManager().loadAllGroups());
+      var groups = new ArrayList<>(source.getGroupManager().getLoadedGroups());
+      groups.sort(Comparator.comparingInt((Group group) -> group.getWeight().orElse(0)).reversed()
+         .thenComparing(Group::getName));
+      int priority = 1;
+      for (Group group : groups) {
+         var meta = group.getCachedData().getMetaData();
+         var target = data.addGroup(group.getName(), "default".equalsIgnoreCase(group.getName()),
+            meta.getPrefix(), meta.getSuffix(), priority++);
+         addNodes(data, target, group.getNodes(NodeType.PERMISSION));
+      }
+      for (Group group : groups) {
+         var target = data.group(group.getName());
+         for (var link : group.getNodes(NodeType.INHERITANCE)) {
+            if (link.hasExpired()) continue;
+            if (link.isNegated() || !link.getContexts().isEmpty() || link.getExpiry() != null) {
+               throw new UnsupportedOperationException("Unsupported conditional group inheritance");
+            }
+            if (!group.getName().equalsIgnoreCase(link.getGroupName())) target.addInheritance(data.group(link.getGroupName()));
+         }
       }
 
-      var4.forEach((var1x, var2x) -> {
-         for (Group var4x : var1x.getInheritedGroups(QueryOptions.nonContextual())) {
-            var2x.addInheritance((me.TechsCode.UltraPermissions.storage.objects.Group)var4.get(var4x));
+      // This method runs on the migration worker. Bound the outstanding provider
+      // operations instead of firing off one asynchronous database request per user.
+      var manager = source.getUserManager();
+      for (UUID id : await(manager.getUniqueUsers())) {
+         boolean loaded = manager.getUser(id) != null;
+         var account = await(manager.loadUser(id));
+         try {
+            var user = data.addUser(account.getUniqueId(), account.getUsername());
+            addNodes(data, user, account.getNodes(NodeType.PERMISSION));
+            for (var link : account.getNodes(NodeType.INHERITANCE)) {
+               if (link.hasExpired()) continue;
+               if (link.isNegated() || !link.getContexts().isEmpty()) {
+                  throw new UnsupportedOperationException("Unsupported conditional player membership");
+               }
+               user.addGroup(data.group(link.getGroupName()), link.getExpiry() == null ? 0L : link.getExpiry().toEpochMilli());
+            }
+         } finally {
+            if (!loaded) manager.cleanupUser(account);
          }
-      });
-      AtomicInteger var12 = new AtomicInteger();
+      }
+      data.commit(plugin);
+      complete.run();
+   }
 
+   private static <T> T await(CompletableFuture<T> request) {
       try {
-         Set<java.util.UUID> var13 = var3.getUserManager().getUniqueUsers().get();
-         var13.forEach(var7 -> var3.getUserManager().loadUser(var7).whenComplete((var6xx, var7x) -> {
-            User var8x = var1.registerUser(var6xx.getUniqueId(), var6xx.getUsername() == null ? "NOT DEFINED" : var6xx.getUsername(), false);
-            this.addNodes(var8x, var6xx.getNodes(NodeType.PERMISSION));
-
-            for (Group var10x : var6xx.getInheritedGroups(QueryOptions.nonContextual())) {
-               var8x.addGroup((me.TechsCode.UltraPermissions.storage.objects.Group)var4.get(var10x));
-            }
-
-            int var11x = var12.incrementAndGet();
-            if (var13.size() == var11x) {
-               var2.run();
-            }
-         }));
-      } catch (InterruptedException | ExecutionException var11) {
-         var11.printStackTrace();
+         return request.get(60, TimeUnit.SECONDS);
+      } catch (InterruptedException stopped) {
+         Thread.currentThread().interrupt();
+         throw new IllegalStateException("Import interrupted", stopped);
+      } catch (ExecutionException | TimeoutException failure) {
+         throw new IllegalStateException("Cannot read all LuckPerms data", failure);
       }
    }
 
-   private void addNodes(PermissionHolder var1, Collection<PermissionNode> var2) {
-      var2.forEach(
-         var1x -> {
-            Optional var2x = var1x.getContexts().getAnyValue("server");
-            Optional var3 = var1x.getContexts().getAnyValue("world");
-            var1.newPermission(var1x.getPermission())
-               .setServer((String)var2x.orElse(null))
-               .setWorld((String)var3.orElse(null))
-               .setPositive(!var1x.isNegated())
-               .setExpiration(var1x.getExpiry() != null ? var1x.getExpiry().toEpochMilli() : 0L)
-               .create();
+   private static void addNodes(MigrationData data, PermissionHolder holder, Collection<PermissionNode> nodes) {
+      for (PermissionNode node : nodes) {
+         if (node.hasExpired()) continue;
+         var contexts = node.getContexts();
+         String server = contexts.getAnyValue("server").orElse(null);
+         String world = contexts.getAnyValue("world").orElse(null);
+         if (contexts.size() != (server == null ? 0 : 1) + (world == null ? 0 : 1)) {
+            // Dropping conditions would turn a limited permission into a broader grant.
+            throw new UnsupportedOperationException("Unsupported LuckPerms contexts");
          }
-      );
+         data.addRule(holder, node.getPermission(), !node.isNegated(), world, server,
+            node.getExpiry() == null ? 0L : node.getExpiry().toEpochMilli());
+      }
    }
 
-   @Override
-   public String getPluginName() {
-      return "Luck Perms";
-   }
+   @Override public String getPluginName() { return "Luck Perms"; }
 }

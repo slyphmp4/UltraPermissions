@@ -60,6 +60,6 @@ public class UserRankup {
    }
 
    public void remove() {
-      this.group.get().ifPresent(this.user::removeGroup);
+      this.user.removeRankup(this.group, this.expiry);
    }
 }

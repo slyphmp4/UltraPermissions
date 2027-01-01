@@ -1,10 +1,5 @@
 {
-  "bundle_version": "5.6.21",
-  "baseline": {
-    "filename": "runtime-baseline-5.6.8.jar",
-    "url": "https://raw.githubusercontent.com/slyphmp4/UltraPermissions/f86f5dead2cd1a34dcdb8390708072b4885534fa/libs/repository/me/techscode/ultrapermissions/runtime-libraries/5.6.8/runtime-libraries-5.6.8.jar",
-    "sha256": "26a74c9fc41e3ff991dfdf1dc9821e6040c6e88fbe3308f072a6f3a3539a60b8"
-  },
+  "bundle_version": "5.6.22",
   "components": [
     {
       "group": "com.google.code.gson",
@@ -22,13 +17,13 @@
     {
       "group": "com.google.errorprone",
       "artifact": "error_prone_annotations",
-      "version": "2.53.0",
-      "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.53.0/error_prone_annotations-2.53.0.jar",
-      "sha256": "cd2d6921538eaa749a38b026c7a2bebad8c4d461add3177ddc07187755fac644",
-      "upstream_checksum_algorithm": "sha512",
-      "upstream_checksum": "bf9908c86cd774b6b7509bc1fd838ebc23172db5ff4d4c6976b0923efcf5a6155a99df24d5aadc9edfd6c897222bcfdfbbaff6e29fdf9572df4ff16d37998a24",
+      "version": "2.54.0",
+      "url": "https://repo.maven.apache.org/maven2/com/google/errorprone/error_prone_annotations/2.54.0/error_prone_annotations-2.54.0.jar",
+      "sha256": "9f3877ad183ae1bd881f5fa609e3a912652e93b7b60029aa3b416c28adfa2829",
+      "upstream_checksum_algorithm": "sha1",
+      "upstream_checksum": "81b49a19983fb5f311043ec5481fb41885c9798f",
       "maximum_base_class_major": 52,
-      "filename": "error_prone_annotations-2.53.0.jar",
+      "filename": "error_prone_annotations-2.54.0.jar",
       "source_package": "com/google/errorprone",
       "target_package": "com/google/errorprone"
     },
@@ -70,19 +65,6 @@
       "filename": "commons-io-2.22.0.jar",
       "source_package": "org/apache/commons/io",
       "target_package": "me/TechsCode/UltraPermissions/dependencies/commons/io"
-    },
-    {
-      "group": "commons-logging",
-      "artifact": "commons-logging",
-      "version": "1.4.0",
-      "url": "https://repo.maven.apache.org/maven2/commons-logging/commons-logging/1.4.0/commons-logging-1.4.0.jar",
-      "sha256": "d175dbd751dd782a63bde28c7a039520e971f25e84b79c19b8435edc3603e0dc",
-      "upstream_checksum_algorithm": "sha1",
-      "upstream_checksum": "e8f6313365dfa0580e49c58837afc8caa9b4ce05",
-      "maximum_base_class_major": 52,
-      "filename": "commons-logging-1.4.0.jar",
-      "source_package": "org/apache/commons/logging",
-      "target_package": "me/TechsCode/UltraPermissions/dependencies/commons/logging"
     },
     {
       "group": "org.apache.commons",
@@ -173,6 +155,32 @@
       "upstream_checksum": "59e7ba6f185756ac0e7f394ad2c03a0a9f26282d",
       "source_package": "de/tr7zw/changeme/nbtapi",
       "target_package": "me/TechsCode/UltraPermissions/dependencies/nbt",
+      "maximum_base_class_major": 52
+    },
+    {
+      "group": "org.apache.httpcomponents",
+      "artifact": "httpclient",
+      "version": "4.5.14",
+      "filename": "httpclient-4.5.14.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpclient/4.5.14/httpclient-4.5.14.jar",
+      "sha256": "c8bc7e1c51a6d4ce72f40d2ebbabf1c4b68bfe76e732104b04381b493478e9d6",
+      "upstream_checksum_algorithm": "sha1",
+      "upstream_checksum": "1194890e6f56ec29177673f2f12d0b8e627dec98",
+      "source_package": "org/apache/http",
+      "target_package": "org/apache/http",
+      "maximum_base_class_major": 52
+    },
+    {
+      "group": "org.apache.httpcomponents",
+      "artifact": "httpcore",
+      "version": "4.4.16",
+      "filename": "httpcore-4.4.16.jar",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar",
+      "sha256": "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f",
+      "upstream_checksum_algorithm": "sha1",
+      "upstream_checksum": "51cf043c87253c9f58b539c9f7e44c8894223850",
+      "source_package": "org/apache/http",
+      "target_package": "org/apache/http",
       "maximum_base_class_major": 52
     }
   ]

@@ -1,6 +1,6 @@
 package me.TechsCode.UltraPermissions.commands;
 
-import java.util.Optional;
+import java.util.List;
 import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.command.ArgumentValue;
 import me.TechsCode.UltraPermissions.base.command.Command;
@@ -58,46 +58,33 @@ public class DemoteCommand extends Command {
             new GroupPathArgument(this.plugin, EmptyReason.NO_MATCH),
             var2x -> var2x.action(
                (var3, var4, var5) -> {
-                  ArgumentValue var6 = var1x.getValue(var5);
-                  ArgumentValue var7 = var2x.getValue(var5);
-                  if (var6.isValid() && var7.isValid()) {
-                     Optional<Group> toBeDemotedGroup = ((GroupPath)var7.get()).getGroupPath().stream()
-                        .filter(((User)var6.get()).getActiveGroups()::contains)
-                        .reduce((previous, current) -> current);
-                     if (!toBeDemotedGroup.isPresent()) {
-                        var3.sendMessage(
-                           this.plugin.getPrefix()
-                              + FAILED_NOT_IN_PATH.get()
-                                 .replace("%user%", ((User)var6.get()).getName())
-                                 .replace("%groupPathName%", ((GroupPath)var7.get()).getName())
-                        );
-                     } else if (((GroupPath)var7.get()).getGroupPath().indexOf(toBeDemotedGroup.get()) - 1 < 0) {
-                        var3.sendMessage(
-                           this.plugin.getPrefix()
-                              + FAILED_ALREADY_IN_HIGHEST.get()
-                                 .replace("%user%", ((User)var6.get()).getName())
-                                 .replace("%groupPathName%", ((GroupPath)var7.get()).getName())
-                        );
-                     } else {
-                        Optional var8 = Optional.ofNullable(
-                           ((GroupPath)var7.get()).getGroupPath().get(((GroupPath)var7.get()).getGroupPath().indexOf(toBeDemotedGroup.get()) - 1)
-                        );
-                        if (var8.isPresent()) {
-                           ((User)var6.get()).addGroup((Group)var8.get(), ((User)var6.get()).getGroupExpiry(toBeDemotedGroup.get().toStored()));
-                           ((User)var6.get()).removeGroup(toBeDemotedGroup.get());
-                           var3.sendMessage(
-                              this.plugin.getPrefix()
-                                 + PROMOTED.get()
-                                    .replace("%user%", ((User)var6.get()).getName())
-                                    .replace("%oldGroup%", toBeDemotedGroup.get().getName())
-                                    .replace("%newGroup%", ((Group)var8.get()).getName())
-                                    .replace("%groupPathName%", ((GroupPath)var7.get()).getName())
-                           );
-                        }
-                     }
-                  } else {
+                  ArgumentValue<User> target = var1x.getValue(var5);
+                  ArgumentValue<GroupPath> argument = var2x.getValue(var5);
+                  if (!target.isValid() || !argument.isValid()) {
                      var3.sendMessage(NOT_VALID.get());
+                     return;
                   }
+                  User user = target.get();
+                  GroupPath path = argument.get();
+                  List<Group> steps = List.copyOf(path.getGroupPath());
+                  var active = user.getActiveGroups();
+                  int current = steps.size() - 1;
+                  while (current >= 0 && !active.contains(steps.get(current))) current--;
+                  int next = current - 1;
+                  String result;
+                  if (current < 0 || !path.isEnabled()) {
+                     result = FAILED_NOT_IN_PATH.get();
+                  } else if (next < 0 || next >= steps.size()) {
+                     result = FAILED_ALREADY_IN_HIGHEST.get();
+                  } else if (user.moveGroup(steps.get(current), steps.get(next))) {
+                     result = PROMOTED.get()
+                        .replace("%oldGroup%", steps.get(current).getName())
+                        .replace("%newGroup%", steps.get(next).getName());
+                  } else {
+                     result = FAILED_NOT_IN_PATH.get();
+                  }
+                  var3.sendMessage(this.plugin.getPrefix() + result
+                     .replace("%user%", user.getName()).replace("%groupPathName%", path.getName()));
                }
             )
          )

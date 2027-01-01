@@ -87,6 +87,11 @@ public class SpigotMessagingService implements PluginMessageListener {
 
    public void register(SpigotMessagingListener listener) { listeners.add(listener); }
 
+   /** Local identity is available before a player can carry the first network snapshot. */
+   public java.util.Optional<String> configuredNodeId() {
+      return security == null ? java.util.Optional.empty() : java.util.Optional.of(security.nodeId);
+   }
+
    public void onPluginMessageReceived(String channel, Player player, byte[] bytes) {
       if (security == null || !SecureMessaging.CHANNEL.equals(channel)) return;
       String payload = security.decode(bytes, "PROXY_TO_SERVER", security.proxyId, security.nodeId);

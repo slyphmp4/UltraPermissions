@@ -1,8 +1,10 @@
 package me.TechsCode.UltraPermissions.base.item;
 
 import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 import java.io.IOException;
 import java.io.Serializable;
 import java.lang.reflect.Field;
@@ -23,7 +25,6 @@ import java.util.stream.Collectors;
 import me.TechsCode.UltraPermissions.base.legacy.SkinTexture;
 import me.TechsCode.UltraPermissions.base.legacy.utils.MinecraftVersion;
 import me.TechsCode.UltraPermissions.base.visual.Text;
-import me.TechsCode.UltraPermissions.dependencies.commons.codec.binary.Base64;
 import me.TechsCode.UltraPermissions.dependencies.gson.Gson;
 import me.TechsCode.UltraPermissions.dependencies.gson.JsonObject;
 import me.TechsCode.UltraPermissions.dependencies.gson.reflect.TypeToken;
@@ -131,13 +132,7 @@ public class CustomItem implements Serializable {
          // Pre-profile API and third-party Bukkit implementations use the old
          // authlib representation. Preserve that compatibility path.
          try {
-            GameProfile legacy = (GameProfile)cachedHeadProfile("legacy:" + url, () -> {
-               String value = String.format("{'textures':{'SKIN':{'url':'%s'}}}", url);
-               String encoded = new String(Base64.encodeBase64(value.getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-               GameProfile created = new GameProfile(headProfileUuid(url), "legacy");
-               created.getProperties().put("textures", new Property("textures", encoded));
-               return created;
-            });
+            GameProfile legacy = (GameProfile)cachedHeadProfile("legacy:" + url, () -> authlibHeadProfile(url));
 
             try {
                Method method = var1.getClass().getDeclaredMethod("setProfile", GameProfile.class);
@@ -154,6 +149,22 @@ public class CustomItem implements Serializable {
             }
          } catch (Throwable unsupportedLegacyProfile) {
          }
+      }
+   }
+
+   private static GameProfile authlibHeadProfile(String url) throws ReflectiveOperationException {
+      String json = gson.toJson(Map.of("textures", Map.of("SKIN", Map.of("url", url))));
+      String encoded = java.util.Base64.getEncoder().encodeToString(json.getBytes(StandardCharsets.UTF_8));
+      Property texture = new Property("textures", encoded);
+      UUID id = headProfileUuid(url);
+      try {
+         Method getProperties = GameProfile.class.getMethod("getProperties");
+         GameProfile mutable = new GameProfile(id, "legacy");
+         ((PropertyMap)getProperties.invoke(mutable)).put("textures", texture);
+         return mutable;
+      } catch (NoSuchMethodException recordProfile) {
+         // Modern profiles own immutable properties and must be populated at construction.
+         return new GameProfile(id, "legacy", new PropertyMap(ImmutableMultimap.of("textures", texture)));
       }
    }
 

@@ -20,7 +20,10 @@ public class Holder {
 
    public static Holder fromKey(JsonElement var0, TechPlugin<?> var1) {
       StorageController var2 = (StorageController)var1;
-      return var0.getAsString().length() > 10
+      // Earlier builds occasionally allocated a full UUID to a group. Resolve
+      // those existing rows against the group store before classifying a user.
+      String key = var0.getAsString();
+      return key.length() > 10 && (var2.getGroupStorage() == null || !var2.getGroupStorage().containsKey(key))
          ? new Holder(new Stored<>(var0, var2::getUserStorage), null)
          : new Holder(null, new Stored<>(var0, var2::getGroupStorage));
    }
@@ -49,7 +52,12 @@ public class Holder {
 
    @Override
    public boolean equals(Object var1) {
-      return !(var1 instanceof Holder var2) ? false : this.toStored().equals(var2.toStored());
+      return var1 instanceof Holder other && this.isUser() == other.isUser() && this.toStored().equals(other.toStored());
+   }
+
+   @Override
+   public int hashCode() {
+      return 31 * this.toStored().hashCode() + Boolean.hashCode(this.isUser());
    }
 
    public Stored<?> toStored() {

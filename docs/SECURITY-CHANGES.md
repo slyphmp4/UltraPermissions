@@ -24,6 +24,6 @@ Administrative `/upc` branches now share a superadmin requirement; exceptions ar
 
 CI runs negative checks against Bukkit/JDBC test doubles and structurally verifies the final JAR. Specific servers, database certificates/drivers, firewall/forwarding, all CraftMeta variants and the in-game runtime require a separate test installation. A standard legacy icon passes the migration check; unsupported legacy components fail explicitly instead of executing.
 
-External-IP discovery now uses HTTPS on a worker with timeouts. Bundled dependencies and remaining verification limits are documented separately; no absolute-safety claim is made.
+The backend uses the configured `node-id` to resolve its scope from startup. No external IP lookup is needed. A new SQL record can no longer replace a different row created by another node between cache refreshes. Simultaneous edits of the same record still require coordination.
 
-The 5.6.15 gate includes 485 offline assertions, Windows/Linux reproducibility, two healthy Paper boots and a third boot proving a configured-store failure stops the server without changing local rights. See [compatibility](COMPATIBILITY.md) and [5.6.15 release notes](releases/5.6.15.md).
+CI compares JARs produced on Windows and Linux. Each target in the [compatibility matrix](COMPATIBILITY.md) runs two healthy boots and a third with a failed database connection to check that local rights remain unchanged. See the [5.6.22 release notes](releases/5.6.22.md).

@@ -77,13 +77,13 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
    }
 
    private void onLoad() {
-      this.loaded = true;
       this.groupStorage = new GroupStorage(this, MySQL.class);
       this.permissionStorage = new PermissionStorage(this, MySQL.class);
       this.userStorage = new UserStorage(this, MySQL.class);
       this.groupPathStorage = new GroupPathStorage(this, MySQL.class);
       this.publicRegistry = this.getRegistry().register(PublicRegistry.class, RegistrationChoice.GLOBAL_IF_AVAILABLE);
       ProxyServer.getInstance().getPluginManager().registerListener(this.getBootstrap(), this);
+      this.loaded = true;
    }
 
    @Override
@@ -127,8 +127,11 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
             this.log("Cannot find the user (" + uuid + "). Please check your database connection.");
             return null;
          }
-         PermissionList resolved = user.getPermissions().bungee();
-         resolved.addAll(user.getAdditionalPermissions().bungee());
+         List<Holder> holders = new ArrayList<>();
+         holders.add(Holder.fromUser(user));
+         holders.addAll(user.getActiveGroups().servers(true, "BungeeCord").worlds(true, List.of())
+            .bestToWorst().getWithRecursiveInherits().holders());
+         PermissionList resolved = PermissionSnapshot.byHolder(this.getPermissions().bungee().worlds(true, List.of()), holders);
          PermissionSnapshot snapshot = PermissionSnapshot.of(user, resolved, now);
          this.permissionsCache.put(uuid, snapshot);
          return snapshot.permissions();
@@ -163,8 +166,8 @@ public class UltraPermissionsBungee extends BungeeTechPlugin implements Listener
          return (User)var4.get();
       }
 
-      Optional<User> var5 = this.userStorage.getUsers().stream().filter(var1x -> var1x.getName().equalsIgnoreCase(var2)).findFirst();
-      return var5.orElseGet(() -> this.userStorage.registerUser(var1, var2, this.getDefaultGroupAssignOption() == DefaultGroupAssignOption.FIRST_JOIN));
+      // A username can change owners. Registration is keyed by the authenticated UUID.
+      return this.userStorage.registerUser(var1, var2, var3 && this.getDefaultGroupAssignOption() == DefaultGroupAssignOption.FIRST_JOIN);
    }
 
    private DefaultGroupAssignOption getDefaultGroupAssignOption() {

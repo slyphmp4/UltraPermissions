@@ -65,8 +65,7 @@ public class PluginEvents implements Listener {
 
    private void installPermissions(Player player, boolean joined) {
       try {
-         ModifiedPermissible permissible = new ModifiedPermissible(player, this.plugin, this.permissionLogger);
-         PermissibleInjector.inject(player, permissible);
+         ModifiedPermissible permissible = PermissibleInjector.install(player, this.plugin, this.permissionLogger);
          if (joined) this.permissibleHashMap.put(player, permissible);
       } catch (IllegalAccessException failure) {
          throw new IllegalStateException("Cannot install player permissions", failure);
@@ -75,6 +74,19 @@ public class PluginEvents implements Listener {
 
    public Collection<ModifiedPermissible> getPermissibles() {
       return this.permissibleHashMap.values();
+   }
+
+   public void close() {
+      this.permissibleHashMap.forEach((player, permissions) -> permissions.restore());
+      this.permissibleHashMap.clear();
+   }
+
+   @EventHandler(priority = EventPriority.MONITOR)
+   public void onPluginDisable(org.bukkit.event.server.PluginDisableEvent event) {
+      Plugin owner = event.getPlugin();
+      if (owner == this.plugin.getBootstrap()) return;
+      this.permissibleHashMap.forEach((player, permissions) ->
+         this.plugin.runForIfNeeded(player, () -> permissions.removeAttachments(owner)));
    }
 
    private static boolean supportsReconfiguration() {
@@ -133,12 +145,16 @@ public class PluginEvents implements Listener {
 
    @EventHandler
    public void updateData(UpdateEvent var1) {
+      if (me.TechsCode.UltraPermissions.transfer.TransferAssistant.isTransferring()
+            || me.TechsCode.UltraPermissions.migration.MigrationAssistant.isMigrating()) return;
       if (var1.getUpdateTime() == UpdateTime.QUARTER_HOUR) {
          // Server-wide automatic checks do not depend on online superadmins.
          Updater.checkForUpdates(this.plugin);
       }
       if (var1.getUpdateTime() == UpdateTime.SEC) {
          this.plugin.getScheduler().run(() -> {
+            if (me.TechsCode.UltraPermissions.transfer.TransferAssistant.isTransferring()
+                  || me.TechsCode.UltraPermissions.migration.MigrationAssistant.isMigrating()) return;
             GroupList var1x = this.plugin.getGroups();
             UserList var2 = this.plugin.getUsers();
             PermissionList var3 = this.plugin.getPermissions();
@@ -155,13 +171,8 @@ public class PluginEvents implements Listener {
                var6.getRankups().stream().filter(UserRankup::isExpired).forEach(UserRankup::remove);
             });
 
-            var1x.forEach(var0 -> this.plugin.writeRegionalModel(() -> var0.getActiveInheritedGroups().forEach(var1xx -> {
-               boolean var2x = !var0.getServer().equals(var1xx.getServer());
-               boolean var3x = !var0.getWorld().equals(var1xx.getWorld());
-               if (var2x || var3x) {
-                  var0.removeInheritance(var1xx);
-               }
-            })));
+            // Scope is evaluated while walking the graph. A scoped role may inherit a
+            // global role, and temporarily incompatible links must survive maintenance.
             var3.expired().forEach(permission -> this.plugin.writeRegionalModel(() -> {
                if (permission.isExpired()) permission.remove();
             }));

@@ -1,10 +1,12 @@
 [English](COMPATIBILITY.md) · [Українська](COMPATIBILITY.uk.md) · [Русский](COMPATIBILITY.ru.md)
 
-# Minecraft compatibility through 26.4
+# Minecraft compatibility through 26.4.1
 
-One **UltraPermissions.jar** is checked on each pinned server below. Every target runs two healthy boots plus a configured-storage failure boot: permission grants and denials, inheritance, rank paths, head profiles, localized update-GUI metadata, persistence and the native update folder.
+**Run Minecraft 26.4.1 on Java 25.** UltraPermissions 5.6.22 builds with Gradle 9.9.4 and JDK 21 against Spigot API 26.4.1. Plugin classes target Java 17. The `api-version: 1.13` declaration preserves the Bukkit API baseline. The server may require a newer JVM.
 
-| Server | Build | Java |
+## GitHub Actions matrix
+
+| Minecraft server | Build | Java |
 |---|---|---|
 | Paper 1.20.1 | 196 | 17 |
 | Paper 1.20.6 | 151 | 21 |
@@ -13,37 +15,35 @@ One **UltraPermissions.jar** is checked on each pinned server below. Every targe
 | Paper 26.2 | 135 | 25 |
 | Paper 26.3 | 253 | 25 |
 | Paper 26.4 | 67 (ALPHA) | 25 |
-| Fabric + Cardboard 26.4 | 26.4.0 | 25 |
+| Paper 26.4.1 | [94 (BETA)](https://fill.papermc.io/v3/projects/paper/versions/26.4.1/builds/94) | 25 |
+| Fabric 26.4 | [Cardboard 26.4.3](https://github.com/slyphmp4/Cardboard/releases/tag/v26.4.3) · Fabric API 0.169.4+26.4 | 25 |
+| Fabric 26.4.1 | [Cardboard 26.4.4](https://github.com/slyphmp4/Cardboard/releases/tag/v26.4.4) · Fabric API 0.170.1+26.4.1 | 25 |
 | Folia 26.3 | 28 | 25 |
 
-The server downloads, SHA-256 checksums and Java container digests are pinned in [paper-targets.json](../config/paper-targets.json), [cardboard-targets.json](../config/cardboard-targets.json) and [folia-targets.json](../config/folia-targets.json). CI verifies that all nine reports describe the exact same plugin JAR; a missing or failed target blocks release. Paper 26.2, 26.3 and 26.4 also run the synthetic load gate with 512 profiles and at least 400,000 permission checks.
+Both Fabric targets use Loader 0.20.1. For 26.4.1, the file `Cardboard-26.4.1.0.jar` identifies itself as Cardboard **26.4.4**. Paper 26.4 and 26.4.1 are pinned to preview builds. Check the original menus and your other plugins on a staging server before updating. Folia coverage is limited to 26.3.
 
-Minecraft 26.4 requires Java 25. CI pins Paper build 67 (ALPHA) and [Cardboard 26.4.0](https://github.com/slyphmp4/Cardboard/releases/tag/v26.4.0) with Fabric Loader 0.20.1 and Fabric API 0.169.3+26.4. Folia remains tested on 26.3.
+The pinned download URLs, checksums and JVM container digests are in [paper-targets.json](../config/paper-targets.json) · [cardboard-targets.json](../config/cardboard-targets.json) · [folia-targets.json](../config/folia-targets.json).
 
-On Cardboard 26.4.0, opening the expanded menu for the first time may stall the server while the bridge initializes legacy block materials for the settings icon. Allow for this in staging. The original icon is unchanged.
+- All 11 reports must match the same plugin JAR. The first boot checks grants, denials, inheritance, ranks, head profiles and localized menus. The second verifies persistence and the update staged in `plugins/update`. The third checks that an unavailable configured MySQL database stops the server and leaves local rights files intact.
+- Two loopback clients exercise menus, chat input and permissions on Paper and Fabric + Cardboard for 26.4 and 26.4.1. On Folia they join separate regions and verify that concurrent grants receive unique IDs and survive restart.
+- Paper 26.2, 26.3, 26.4 and 26.4.1 also run a synthetic load test with 512 profiles and at least 400,000 measured permission checks. These profiles do not connect to the server.
 
-| Other platform | Compatibility scope |
-|---|---|
-| Earlier Bukkit/Spigot/Paper 1.13–1.21.11 | Existing compatibility targets retained; not every intermediate release is runtime tested. Java 17 or the server's higher requirement applies. |
-| BungeeCord | Compiles against 1.21-R0.4; no complete real-proxy test. Java 17 minimum. |
-| Velocity / Fabric | Velocity is unsupported. Fabric requires a Bukkit bridge. The test uses only the pinned Cardboard stack. |
+Releases include `runtime-verification.json` for Paper 26.4.1 and `compatibility-verification.json` for the full CI matrix.
 
-All targets use synthetic player fixtures. Paper 26.4, Cardboard 26.4.0 and Folia 26.3 also run two connected loopback clients. Tests cover permissions, chat input and the original main menus. Client graphics, full modpacks, proxy chains, real MySQL TLS and every optional integration still require separate testing.
+## Separate local checks and limits
 
-On current Paper the plugin uses the join event to avoid disabling connection reconfiguration. Early permission checks remain available for older servers and plugins that register a legacy login listener.
+- [Spigot 26.4.1](https://hub.spigotmc.org/versions/26.4.1.json) build 4682 passed all three boots on Java 25 with two clients on the first boot. The server was built locally with BuildTools 203 and matched the published SHA-256.
+- [BungeeCord b2122](https://github.com/SpigotMC/BungeeCord/releases/tag/build%2Fb2122) ran on Java 25 with Paper 26.4.1, two clients, MariaDB 11.8.10 and MySQL Connector/J 26.7.0. Checks covered server scope, cross-node grants and revocations, and creation of new records before clients joined. The proxy needs its own JDBC driver. See [network configuration](CONFIGURATION.md).
+- These checks exclude remote MySQL over TLS, client rendering, complete modpacks, proxy chains and some optional integrations. Earlier Bukkit, Spigot and Paper releases have partial coverage. Velocity is unsupported. Fabric needs a Bukkit bridge.
 
-Current source version: 5.6.21. Build: Gradle 8.14.9 / JDK 21; application bytecode: Java 17. The compile API remains Spigot 1.21.11, and `api-version: 1.13` remains the API baseline; it is not proof of runtime support on every release.
+## Reproduce a CI test
 
-Configured MySQL failure stops the server/proxy instead of loading old local rights. Each failure boot verifies that existing local permission files are unchanged.
+Build the project first. Use Docker, a fresh working directory per run and the EULA flag only if you accept the [Minecraft EULA](https://aka.ms/MinecraftEULA) for the temporary server.
 
 ```sh
-python tools/verify_paper.py --paper-version 26.4 --plugin build/libs/UltraPermissions.jar --probe build/runtime-test/RuntimeProbe.jar --work-dir build/paper-runtime-26.4 --report-dir build/reports/runtime --accept-eula
+python tools/verify_paper.py --platform Paper --server-version 26.4.1 --plugin build/libs/UltraPermissions.jar --probe build/runtime-test/RuntimeProbe.jar --work-dir build/paper-runtime-26.4.1 --report-dir build/reports/runtime --accept-eula
 ```
 
-For the Fabric test, use `--platform Cardboard --server-version 26.4` with a fresh work directory. Use `--platform Folia --server-version 26.3` to select Folia and use a fresh working directory. The EULA flag applies to the disposable server. The runtime container has no external network or published ports. Only the verified bootstrap can use the network to prepare dependencies.
+Select `--platform Cardboard --server-version 26.4.1` or `--platform Folia --server-version 26.3` for the other platforms. The bootstrap downloads prerequisites before plugin installation. The runtime container has no external network or published ports.
 
-The Folia test uses two loopback players in different regions. It verifies that both can open and navigate the original GUI, that chat input returns to the player's region, and that concurrent grants have distinct IDs and survive a restart.
-
-Releases include `runtime-verification.json` for 26.4 and `compatibility-verification.json` for the complete matrix.
-
-[Paper requirements](https://docs.papermc.io/paper/getting-started/#requirements) · [Minecraft EULA](https://aka.ms/MinecraftEULA)
+[Paper requirements](https://docs.papermc.io/paper/getting-started/#requirements)

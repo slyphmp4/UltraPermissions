@@ -63,8 +63,8 @@ public class MainCommand extends Command {
          }
       }));
       var2.action((var1x, var2x, var3) -> {
-         if (Migrations.isAvailable()) {
-            MigrationAssistant var4 = Migrations.getMigrationAssistant();
+         MigrationAssistant var4 = Migrations.getMigrationAssistant();
+         if (var4 != null) {
             new MigrationView(var2x, this.plugin, var4);
          } else {
             new Overview(var2x, this.plugin).reopen();

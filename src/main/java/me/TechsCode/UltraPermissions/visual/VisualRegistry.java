@@ -22,10 +22,14 @@ public class VisualRegistry extends RegistryStorable implements Switchable {
 
    @Override
    public void setState(JsonObject var1) {
-      this.switchedTo = var1.get("switchedTo").getAsBoolean();
+      this.switchedTo = var1.has("switchedTo") && var1.get("switchedTo").getAsBoolean();
       Map<VisualType, String> nextFormats = new HashMap<>();
       JsonObject var2 = var1.getAsJsonObject("formats");
-      var2.entrySet().forEach(var1x -> nextFormats.put(VisualType.valueOf(var1x.getKey()), Text.color(var1x.getValue().getAsString())));
+      for (VisualType type : VisualType.values()) {
+         String format = var2 != null && var2.has(type.name()) && !var2.get(type.name()).isJsonNull()
+            ? var2.get(type.name()).getAsString() : type.getDefaultFormat();
+         nextFormats.put(type, Text.color(format));
+      }
       this.formats = nextFormats;
       this.editingNametags = !var1.has("editingNametags") || var1.get("editingNametags").getAsBoolean();
    }

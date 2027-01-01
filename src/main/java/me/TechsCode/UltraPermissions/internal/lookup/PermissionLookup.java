@@ -23,19 +23,26 @@ public abstract class PermissionLookup {
 
       // Build the checks only once per lookup, not again for every wildcard candidate.
       // Their priority and the original wildcard traversal order must not change.
-      LookupCheck[] checks = this.getChecks();
-      for (String candidate : this.permission.getSelfAndWildcards()) {
+      this.outcome = firstMatch(this.permission, this.getChecks());
+      // Reusing a lookup after a miss must still observe newly added rules.
+      return this.outcome != null ? this.outcome : new LookupOutcome(false, null);
+   }
+
+   /** Resolve a single candidate set with already prepared checks. */
+   public static LookupOutcome resolve(Node permission, LookupCheck... checks) {
+      LookupOutcome match = firstMatch(permission, checks);
+      return match != null ? match : new LookupOutcome(false, null);
+   }
+
+   private static LookupOutcome firstMatch(Node permission, LookupCheck[] checks) {
+      for (String candidate : permission.getSelfAndWildcards()) {
          for (LookupCheck check : checks) {
             LookupOutcome result = check.perform(candidate);
-            if (result != null) {
-               this.outcome = result;
-               return result;
-            }
+            if (result != null) return result;
          }
       }
 
-      // Keep negative results uncached: callers may reuse a lookup after permissions change.
-      return new LookupOutcome(false, null);
+      return null;
    }
 
    public abstract LookupCheck[] getChecks();

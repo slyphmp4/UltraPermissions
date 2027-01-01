@@ -1,7 +1,7 @@
 plugins { id 'java'; id 'idea' }
 
 group = 'me.TechsCode'
-version = '5.6.21'
+version = '5.6.22'
 
 repositories { maven { url = uri('libs/repository') } }
 java {
@@ -9,8 +9,8 @@ java {
     withSourcesJar()
 }
 dependencies {
-    compileOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.21:compile-api'
-    runtimeOnly 'me.techscode.ultrapermissions:runtime-libraries:5.6.21'
+    compileOnly "me.techscode.ultrapermissions:runtime-libraries:${version}:compile-api"
+    runtimeOnly "me.techscode.ultrapermissions:runtime-libraries:${version}"
     compileOnly fileTree(dir: 'libs/compile-only', include: '*.jar')
 }
 // Verify every checked-in library before javac loads it; CI also checks the Wrapper before execution.
@@ -18,6 +18,9 @@ tasks.register('verifyBuildInputs') {
     group = 'verification'
     description = 'Reject missing, altered, extra or unpinned vendored JARs before compilation.'
     inputs.file('config/dependencies.sha256')
+    inputs.file('config/runtime-components.json')
+    inputs.file('libs/compile-only/provenance.json')
+    inputs.files(fileTree('src/main/resources/META-INF/maven') { include '**/pom.properties' })
     inputs.files(fileTree('libs') { include '**/*.jar' })
     doLast {
         Map<String, String> expected = [:]
@@ -56,7 +59,37 @@ tasks.register('verifyBuildInputs') {
             throw new GradleException("Vendored JAR inventory differs from config/dependencies.sha256: "
                 + "unlisted=" + (found - expected.keySet()) + ", missing=" + (expected.keySet() - found))
         }
-        logger.lifecycle("Verified {} pinned vendored JARs before compilation.", expected.size())
+        def json = new groovy.json.JsonSlurper()
+        def provenance = json.parse(file('libs/compile-only/provenance.json'))
+        def apiFiles = expected.keySet().findAll { it.startsWith('libs/compile-only/') } as Set
+        if (provenance.size() != apiFiles.size() || (provenance*.file as Set) != apiFiles) {
+            throw new GradleException('Provided library provenance inventory differs from the pinned JARs')
+        }
+        provenance.each { item ->
+            if (item.sha256 != expected[item.file] || item.bytes != file(item.file).length() || !item.url?.startsWith('https://')) {
+                throw new GradleException("Provided library provenance mismatch: " + item.file)
+            }
+        }
+        def lock = json.parse(file('config/runtime-components.json'))
+        String base = "libs/repository/me/techscode/ultrapermissions/runtime-libraries/$version/runtime-libraries-$version"
+        if (lock.bundle_version != version || expected[base + '.jar'] == null
+                || expected[base + '.jar'] != expected[base + '-compile-api.jar'] || expected.size() != apiFiles.size() + 2) {
+            throw new GradleException('Runtime version, inventory or compiler declarations differ from the packaged bundle')
+        }
+        def metadata = file('src/main/resources/META-INF/maven')
+        def poms = fileTree(metadata) { include '**/pom.properties' }.files as Set
+        lock.components.each { item ->
+            File pom = new File(metadata, item.group + '/' + item.artifact + '/pom.properties')
+            if (!poms.remove(pom)) throw new GradleException("Missing or repeated runtime metadata: " + pom)
+            def props = new Properties()
+            pom.withInputStream { props.load(it) }
+            if (props.groupId != item.group || props.artifactId != item.artifact || props.version != item.version
+                    || !(item.sha256 ==~ /[0-9a-f]{64}/) || !item.url.startsWith('https://')) {
+                throw new GradleException("Runtime component metadata mismatch: " + item.artifact)
+            }
+        }
+        if (!poms.isEmpty()) throw new GradleException("Stale runtime component metadata: " + poms)
+        logger.lifecycle("Verified {} pinned vendored JARs and {} runtime components before compilation.", expected.size(), lock.components.size())
     }
 }
 tasks.named('compileJava') { dependsOn tasks.named('verifyBuildInputs') }
@@ -103,9 +136,9 @@ tasks.named('sourcesJar', Jar) { archiveFileName = 'UltraPermissions-sources.jar
 tasks.named('processResources', ProcessResources) { exclude 'META-INF/MANIFEST.MF' }
 idea { module { excludeDirs += files('build', 'dist', '.gradle') } }
 tasks.named('wrapper', Wrapper) {
-    gradleVersion = '8.14.9'
+    gradleVersion = '9.9.4'
     distributionType = Wrapper.DistributionType.BIN
-    distributionSha256Sum = 'a74b0d619ee5e00f660528209c00d653b176ff2bdd98f449573c5817c74cb8ff'
+    distributionSha256Sum = 'b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b'
 }
 tasks.register('verifyComponents', JavaExec) {
     group = 'verification'

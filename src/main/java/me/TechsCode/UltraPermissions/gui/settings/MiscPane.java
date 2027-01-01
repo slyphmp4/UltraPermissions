@@ -49,7 +49,7 @@ public class MiscPane extends SettingsPane {
       Colors.GRAY,
       Colors.RED
    );
-   private static final Phrase DEFAULT_PERMS_DESC = Phrase.create("miscPane.defaultPerms.desc", "Changes take effect on reconnect", Colors.DARK_GRAY);
+   private static final Phrase DEFAULT_PERMS_DESC = Phrase.create("miscPane.defaultPerms.desc", "Changes take effect immediately", Colors.DARK_GRAY);
    private static final Phrase DEFAULT_GROUP_ASSIGN_TITLE = Phrase.create("miscPane.defaultGroupAssign.title", "Default Group Assigning");
    private static final Phrase DEFAULT_GROUP_ASSIGN_TOGGLE_ACTION = Phrase.create(
       "miscPane.defaultGroupAssign.toggleAction", "Click to **toggle**", Colors.GRAY, Colors.YELLOW

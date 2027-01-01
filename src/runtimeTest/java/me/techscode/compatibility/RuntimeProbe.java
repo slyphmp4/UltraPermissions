@@ -86,9 +86,12 @@ public final class RuntimeProbe extends JavaPlugin {
                 boolean earlyLogin = java.util.Arrays.stream(listeners)
                     .anyMatch(listener -> listener.getPlugin() == permissions.getBootstrap());
                 check(earlyLogin == !modernLogin, "the permission plugin uses the appropriate login lifecycle");
-                if (Bukkit.getBukkitVersion().startsWith("26.4")) {
+                if (release.feature() == 26 && release.drop() == 4) {
+                    if (Bukkit.getBukkitVersion().startsWith("26.4.1")) {
+                        check(release.patch() == 1, "Minecraft 26.4.1 patch is independent of the platform build");
+                    }
                     check(MinecraftVersion.getVersion() == MinecraftVersion.MC26_4,
-                        "the bundled NBT API recognizes the 26.4 server");
+                        "the bundled NBT API recognizes the 26.4 server family");
                 }
                 check(XMaterial.getVersion() == release.feature(), "material mapping matches the actual server release");
                 check(ReflectionUtil.MINOR_VERSION == release.feature() && ReflectionUtil.PATCH_VERSION == release.patch(),
@@ -124,6 +127,10 @@ public final class RuntimeProbe extends JavaPlugin {
                 user.setPrefix("admin");
                 check("admin".equals(user.getPrefix().orElse(null)), "case-only prefix change applied");
                 group.newPermission("compatibility.allowed").create();
+                Group localized = permissions.getGroupStorage().newGroup("probe_scoped")
+                    .setWorld(Bukkit.getWorlds().get(0).getName()).create();
+                localized.addInheritance(group);
+                check(localized.getActiveInheritedGroups().contains(group), "world-specific group can inherit a global group");
                 check(user.getActiveGroups().contains(group), "group membership");
                 check(!user.getAdditionalPermissions().isEmpty(), "inherited permission storage");
                 check(Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc ListGroups"), "console command dispatch");
@@ -201,6 +208,20 @@ public final class RuntimeProbe extends JavaPlugin {
             check(player.hasPermission("compatibility.live.grant.0") && player.hasPermission("compatibility.allowed"),
                 "live player permissions include direct and inherited grants");
             check(!player.hasPermission("compatibility.live.denied"), "live player explicit denial");
+            check(player.isPermissionSet("compatibility.live.denied")
+                && player.isPermissionSet(new org.bukkit.permissions.Permission("compatibility.live.denied"))
+                && !player.isPermissionSet("compatibility.live.missing"), "explicit denial is distinguishable from an unset node");
+            var negative = player.addAttachment(this, "compatibility.live.temporary", false);
+            var callbacks = new java.util.concurrent.atomic.AtomicInteger();
+            negative.setRemovalCallback(attachment -> callbacks.incrementAndGet());
+            check(!player.hasPermission("compatibility.live.temporary") && player.isPermissionSet("compatibility.live.temporary"),
+                "negative Bukkit attachment is set");
+            check(player.getEffectivePermissions().stream().anyMatch(info -> info.getAttachment() == negative
+                && info.getPermission().equals("compatibility.live.temporary") && !info.getValue()), "effective attachment and sign");
+            negative.setPermission("compatibility.live.temporary", true);
+            check(player.hasPermission("compatibility.live.temporary"), "changing attachment recalculates permissions");
+            check(negative.remove() && !negative.remove() && callbacks.get() == 1
+                && !player.isPermissionSet("compatibility.live.temporary"), "attachment removal and callback are idempotent");
             check(player.hasPermission("compatibility.live.world") && !player.hasPermission("compatibility.live.otherworld"),
                 "live player permissions respect world scope");
             player.addAttachment(this, "compatibility.live.attachment", true, 16);
@@ -339,6 +360,9 @@ public final class RuntimeProbe extends JavaPlugin {
             () -> new AssertionError("User was not restored after full server restart"));
         Group group = permissions.getGroups().name("compatibility_probe").orElseThrow(
             () -> new AssertionError("Group was not restored after full server restart"));
+        Group scoped = permissions.getGroups().name("probe_scoped").orElseThrow();
+        check(scoped.getActiveInheritedGroups().contains(group) && scoped.getInheritedPermissions()
+            .name("compatibility.allowed").size() == 1, "maintenance and restart retain the scoped inheritance link");
         check(permissions.getGroupPaths().name("ProbePathA").orElseThrow().getPriority() == 2
             && permissions.getGroupPaths().name("ProbePathB").orElseThrow().getPriority() == 1,
             "custom group path priorities survived restart");
@@ -363,6 +387,12 @@ public final class RuntimeProbe extends JavaPlugin {
         String firstSkin = "https://textures.minecraft.net/texture/b3fbd454b599df593f57101bfca34e67d292a8861213d2202bb575da7fd091ac";
         String secondSkin = "https://textures.minecraft.net/texture/b3fbd454b599df593f57101bfca34e67d292a8861213d2202bb575da7fd091ad";
         SkinTexture firstTexture = new SkinTexture(firstSkin, System.currentTimeMillis());
+        var authlib = CustomItem.class.getDeclaredMethod("authlibHeadProfile", String.class);
+        authlib.setAccessible(true);
+        var decode = SkinTexture.class.getDeclaredMethod("fromProfile", authlib.getReturnType());
+        decode.setAccessible(true);
+        SkinTexture fromProfile = (SkinTexture)decode.invoke(null, authlib.invoke(null, firstSkin));
+        check(fromProfile != null && firstSkin.equals(fromProfile.getUrl()), "server Authlib texture round trip");
         SkullMeta first = (SkullMeta) new CustomItem(Material.PLAYER_HEAD).setSkullTexture(firstTexture).get().getItemMeta();
         SkullMeta redrawn = (SkullMeta) new CustomItem(Material.PLAYER_HEAD).setSkullTexture(firstTexture).get().getItemMeta();
         SkullMeta changed = (SkullMeta) new CustomItem(Material.PLAYER_HEAD)
@@ -439,19 +469,43 @@ public final class RuntimeProbe extends JavaPlugin {
         first.setPriority(2);
         second.setPriority(1);
         low.addInheritance(other);
+        low.setDamage(4);
+        low.setModelId(18);
+        low.setFormat("{Player} {Message}");
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "upc copyGroup probe_low probe_copy");
+        Group copy = permissions.getGroups().name("probe_copy").orElseThrow();
+        check(copy.getModelId() == 18 && copy.getDamage() == 4 && copy.getPriority() == low.getPriority()
+            && "{Player} {Message}".equals(copy.getFormat()), "copyGroup preserves group format, icon metadata and priority");
         check(permissions.getGroups().name("probe_copy").orElseThrow().getActiveInheritedGroups().contains(other),
             "copyGroup includes inherited groups");
         low.removeInheritance(other);
+        low.setFormat(null);
+        check(low.getFormat() == null, "null format resets the override safely");
         User alice = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-alice".getBytes()), "RankAlice", false);
         User bob = permissions.registerUser(UUID.nameUUIDFromBytes("rank-audit-bob".getBytes()), "RankBob", false);
         alice.addGroup(low); bob.addGroup(low);
+        first.setEnabled(false);
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "promote RankAlice ProbePathA");
-        check(alice.getActiveGroups().contains(high), "valid promote on real command path");
+        check(alice.getActiveGroups().contains(low) && !alice.getActiveGroups().contains(high),
+            "disabled path cannot grant a rank");
+        first.setEnabled(true);
+        long expiry = System.currentTimeMillis() + 3600000L;
+        alice.addGroup(low, expiry);
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "promote RankAlice ProbePathA");
+        check(alice.getActiveGroups().contains(high) && alice.getGroupExpiry(high.toStored()) == expiry,
+            "valid promotion retains expiry on real command path");
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "promote RankBob ProbePathB");
         check(bob.getActiveGroups().contains(low) && !bob.getActiveGroups().contains(other), "cross-user/path promote rejected");
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "demote RankAlice ProbePathA");
-        check(alice.getActiveGroups().contains(low), "valid demote on real command path");
+        check(alice.getActiveGroups().contains(low) && alice.getGroupExpiry(low.toStored()) == expiry,
+            "valid demotion retains expiry on real command path");
+        alice.addGroup(low);
+        Group temporaryStep = permissions.getGroupStorage().newGroup("probe_remove").create();
+        first.addGroupToGroupPath(temporaryStep);
+        first.addGroupToGroupPath(temporaryStep);
+        check(first.getGroupPath().size() == 3, "rank cannot be duplicated in path");
+        temporaryStep.remove();
+        check(first.getGroupPath().equals(List.of(low, high)), "deleting group cleans up rank paths");
         Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "demote RankBob ProbePathB");
         check(bob.getActiveGroups().contains(low) && !bob.getActiveGroups().contains(other), "cross-user/path demote rejected");
     }
@@ -571,6 +625,15 @@ public final class RuntimeProbe extends JavaPlugin {
         ModifiedPermissible permissible = new ModifiedPermissible(player, permissions, permissions.getPermissionLogger());
         check(permissible.hasPermission("compatibility.direct"), "permission grant with real storage");
         check(!permissible.hasPermission("compatibility.denied"), "permission denial with real storage");
+        check(permissible.isPermissionSet("compatibility.denied") && !permissible.isPermissionSet("compatibility.missing"),
+            "Bukkit explicit denial is set and missing node is not");
+        var attachment = permissible.addAttachment(this, "compatibility.test.attachment", false);
+        check(permissible.isPermissionSet("compatibility.test.attachment")
+            && !permissible.hasPermission("compatibility.test.attachment"), "attachment explicit denial");
+        attachment.unsetPermission("compatibility.test.attachment");
+        check(!permissible.isPermissionSet("compatibility.test.attachment"), "unsetting attachment removes override");
+        attachment.remove();
+        attachmentChildrenAndDefaults(permissible);
         user.newPermission("compatibility.elapsed").setExpiration(1L).create();
         check(!permissible.hasPermission("compatibility.elapsed"), "expired grant is ineffective before cleanup");
         permissions.setToggledPluginsRegistry(new java.util.ArrayList<>(List.of("Ignored", "SECOND")));
@@ -591,6 +654,48 @@ public final class RuntimeProbe extends JavaPlugin {
         java.lang.reflect.Field field = Class.forName(craftPackage + ".entity.CraftHumanEntity").getDeclaredField("perm");
         field.setAccessible(true);
         check(field.get(craftPlayer) == permissible, "actual CraftPlayer permission field injection");
+    }
+
+    private void attachmentChildrenAndDefaults(ModifiedPermissible permissible) {
+        var registry = Bukkit.getPluginManager();
+        boolean defaults = permissions.isDefaultPermissionsEnabled();
+        var parent = new org.bukkit.permissions.Permission("compatibility.test.parent",
+            org.bukkit.permissions.PermissionDefault.FALSE,
+            Map.of("compatibility.test.granted", true, "compatibility.test.refused", false));
+        var standard = new org.bukkit.permissions.Permission("compatibility.test.standard",
+            org.bukkit.permissions.PermissionDefault.TRUE);
+        registry.addPermission(parent);
+        registry.addPermission(standard);
+        try {
+            permissions.setDefaultPermissions(true);
+            check(permissible.hasPermission(standard), "enabling defaults reaches existing players");
+            permissions.setDefaultPermissions(false);
+            check(!permissible.hasPermission(standard), "disabling defaults reaches existing players");
+            var inherited = permissible.addAttachment(this, parent.getName(), true);
+            check(permissible.hasPermission("compatibility.test.granted")
+                && permissible.isPermissionSet("compatibility.test.refused") && !permissible.hasPermission("compatibility.test.refused"),
+                "attached parent propagates positive and negative child flags");
+            inherited.setPermission(parent, false);
+            check(!permissible.hasPermission("compatibility.test.granted") && permissible.hasPermission("compatibility.test.refused"),
+                "Bukkit attachment child flags invert with the parent");
+            permissible.clearPermissions();
+            permissible.recalculatePermissions();
+            check(permissible.getEffectivePermissions().stream().anyMatch(value -> value.getAttachment() == inherited
+                && value.getPermission().equals("compatibility.test.refused") && value.getValue()),
+                "recalculation preserves attachments and exposes child origin");
+            var direct = permissible.addAttachment(this, "compatibility.test.refused", false);
+            check(!permissible.hasPermission("compatibility.test.refused"), "a conflicting attachment denial wins");
+            direct.setRemovalCallback(removed -> { throw new IllegalStateException("simulated owner callback failure"); });
+            permissible.addAttachment(this, "compatibility.test.after", true);
+            permissible.removeAttachments(this);
+            check(!permissible.isPermissionSet("compatibility.test.after")
+                && !permissible.isPermissionSet("compatibility.test.granted") && !inherited.remove(),
+                "removal cleans every attachment even when a plugin callback fails");
+        } finally {
+            permissions.setDefaultPermissions(defaults);
+            registry.removePermission(parent);
+            registry.removePermission(standard);
+        }
     }
 
     private void check(boolean condition, String message) {

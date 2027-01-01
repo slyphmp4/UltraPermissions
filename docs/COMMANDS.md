@@ -17,6 +17,8 @@ Commands are registered programmatically. Subcommand names are case-insensitive.
 
 Assign the first superadmin **from the console**: `upc AddSuperAdmin YourName`. The player must first join and have a user record. Console commands are entered without `/`.
 
+`/promote` and `/demote` move one step from the highest active rank the player holds on an enabled path. The original expiry carries over. A longer or permanent membership in the destination group is preserved.
+
 ## All /upc branches
 
 This list is checked against the actual command tree in standalone and network modes. Forms with `<Server>` appear when the server is recognized in a configured network; standalone uses the forms without it.
@@ -30,7 +32,7 @@ This list is checked against the actual command tree in standalone and network m
 | `/upc AddPlayerPermission <User> <Permission> <Server> <World> [options]` | Add a personal permission to a player, with scope and/or expiration. | Superadmin / console |
 | `/upc AddSuperAdmin <User>` | Grant the internal superadmin flag to an existing user. | Superadmin / console |
 | `/upc copyGroup <Group> <CopyName>` | Copy a group under a new name. | Superadmin / console |
-| `/upc createGroup <groupName> <Server>` | Create a group; network mode selects a server or all. | Superadmin / console |
+| `/upc createGroup <GroupName> <Server>` | Create a group; network mode selects a server or all. | Superadmin / console |
 | `/upc DeleteGroup <Group>` | Delete a group. | Superadmin / console |
 | `/upc deleteUser <User>` | Delete a user record; the user must be offline. | Superadmin / console |
 | `/upc listGroupPermissions <Group>` | List a group's permissions. | Delegated access / superadmin / console |
@@ -65,17 +67,19 @@ This list is checked against the actual command tree in standalone and network m
 | `/upc AddGroupPermission <Group> <Permission> <World> [options]` | Add a permission to a group, with scope and/or expiration. | Superadmin / console |
 | `/upc AddPlayerPermission <User> <Permission> [options]` | Add a personal permission to a player, with scope and/or expiration. | Superadmin / console |
 | `/upc AddPlayerPermission <User> <Permission> <World> [options]` | Add a personal permission to a player, with scope and/or expiration. | Superadmin / console |
-| `/upc createGroup <groupName>` | Create a group; network mode selects a server or all. | Superadmin / console |
+| `/upc createGroup <GroupName>` | Create a group; network mode selects a server or all. | Superadmin / console |
 
 ## Values and options
 
-- `User` is a saved player name; `Group` is an existing group name. Supply `CopyName`/`groupName` as a single argument.
+- `User` is a saved player name; `Group` is an existing group name. Supply `CopyName`/`GroupName` as a single argument.
+- `copyGroup` copies permissions, active inheritance, server and world restrictions, priority and appearance. The copy starts with automatic assignment disabled and an empty delegation list. Use a unique name without spaces or color codes.
+- `DeleteGroup` also removes the group from rank paths, inheritance and delegation lists. Review paths before deleting an intermediate rank.
 - `Server` is `all`, `local` or a server name from the proxy list. `World` is an existing world or `all`.
 - `Permission` is a permission node; a leading `-` specifies denial, for example `-minecraft.command.op`.
 - `[options]` for permission assignments supports a duration such as `1d 2h 5m 10s`, a world name and the context words `local`/`bungee`. Explicit Server/World arguments in network forms select the corresponding scope. Assignments without a duration are permanent.
 - `AddGroup` accepts the same time abbreviations at the end of the command. Delegation additionally limits the allowed group and maximum assignment duration.
 - For `AddPlayerPermission`, use a separate `+` or `-` and a positive duration to change a timed assignment. The server, world and grant or denial must match. Invalid durations and unknown worlds are rejected.
-- `SetGroups` — Validate all names before replacing memberships. An unknown group preserves the original list. An empty list still clears all memberships.
+- `SetGroups` replaces all memberships with permanent assignments after validating every name. An unknown group preserves the original list. An empty list clears all memberships.
 - `Prefix`/`Suffix` support formatting. Use `none` to remove a value; `clearAll` in user forms affects every user.
 
 ## Examples
@@ -89,14 +93,17 @@ upc AddPlayerPermission Steve -minecraft.command.op
 upc AddGroup Steve vip 7d
 upc AddSuperAdmin Steve
 upc SetGroupPrefix vip &a[VIP]
-upc SetGroups Steve default vip
 ```
 
-In network mode, specify a server when adding permissions, for example:
+To **replace** all memberships permanently, including the timed `vip` above, run `upc SetGroups Steve default vip` when both groups exist.
+
+### Network example
+
+In network mode, specify a server when adding permissions.
 
 ```text
 upc AddGroupPermission vip essentials.fly all
 upc AddPlayerPermission Steve essentials.home survival
 ```
 
-`Purge*`, `Delete*`, `SetGroups`, Transfer and Overwrite can change data in bulk. Keep a storage copy before administrative transfers; using a GUI does not change the effect of these operations.
+Back up the affected data before using `Purge*`, `Delete*`, `SetGroups`, `Transfer` or `Overwrite`. The storage [transfer procedure](CONFIGURATION.md) disconnects players, replaces the destination data and stops the server on success.

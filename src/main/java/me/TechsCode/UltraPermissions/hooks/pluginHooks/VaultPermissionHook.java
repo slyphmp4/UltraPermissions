@@ -8,13 +8,10 @@ import me.TechsCode.UltraPermissions.UltraPermissions;
 import me.TechsCode.UltraPermissions.base.networking.NServer;
 import me.TechsCode.UltraPermissions.internal.lookup.LookupCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.PermissionLookup;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.BlankCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.DefaultPermissionCheck;
 import me.TechsCode.UltraPermissions.internal.lookup.checks.DefinedPermissionCheck;
-import me.TechsCode.UltraPermissions.internal.lookup.checks.OperatorLookupCheck;
 import me.TechsCode.UltraPermissions.storage.collection.PermissionList;
 import me.TechsCode.UltraPermissions.storage.objects.Group;
-import me.TechsCode.UltraPermissions.storage.objects.Holder;
+import java.util.Objects;
 import me.TechsCode.UltraPermissions.storage.objects.PermissionHolder;
 import me.TechsCode.UltraPermissions.storage.objects.User;
 import net.milkbowl.vault.permission.Permission;
@@ -64,37 +61,7 @@ public class VaultPermissionHook extends Permission {
    }
 
    private boolean checkPlayer(String world, OfflinePlayer profile, User user, String node) {
-      PermissionLookup lookup = new PermissionLookup(node) {
-         @Override
-         public LookupCheck[] getChecks() {
-            return new LookupCheck[]{
-               profile != null ? new OperatorLookupCheck(plugin, profile) : new BlankCheck(),
-               profile != null && plugin.isDefaultPermissionsEnabled() ? new DefaultPermissionCheck(profile) : new BlankCheck(),
-               new DefinedPermissionCheck() {
-                  @Override
-                  public List<me.TechsCode.UltraPermissions.storage.objects.Permission> getDefinedPermissions() {
-                     if (user == null) return List.of();
-                     PermissionList scoped = permissionProvider.retrieve(user.getUuid(), world);
-                     // Keep Vault's exact-user then direct-group priority. The normal resolver
-                     // also covers inherited, child and wildcard nodes when no exact rule exists.
-                     PermissionList exact = scoped.name(node);
-                     if (exact.isEmpty()) return scoped;
-                     for (var permission : exact) {
-                        if (permission.getHolder().isUser()) return List.of(permission);
-                     }
-                     for (Group group : user.getActiveGroups()) {
-                        Holder holder = Holder.fromGroup(group);
-                        for (var permission : exact) {
-                           if (permission.getHolder().equals(holder)) return List.of(permission);
-                        }
-                     }
-                     return scoped;
-                  }
-               }
-            };
-         }
-      };
-      return this.plugin.readRegionalModel(() -> lookup.perform().getResult());
+      return this.permissionProvider.check(profile, user, world, node);
    }
 
    public boolean playerHas(Player var1, String var2) {
@@ -106,11 +73,11 @@ public class VaultPermissionHook extends Permission {
    }
 
    public boolean playerAdd(String var1, OfflinePlayer var2, String var3) {
-      return this.playerAdd(var1, var2.getName(), var3);
+      return this.add(var1, this.storedPlayer(var2).orElse(null), var3);
    }
 
    public boolean playerAdd(Player var1, String var2) {
-      return this.playerAdd(var1.getWorld().getName(), var1.getName(), var2);
+      return this.playerAdd(var1.getWorld().getName(), var1, var2);
    }
 
    public boolean playerRemove(String var1, String var2, String var3) {
@@ -118,11 +85,11 @@ public class VaultPermissionHook extends Permission {
    }
 
    public boolean playerRemove(String var1, OfflinePlayer var2, String var3) {
-      return this.playerRemove(var1, var2.getName(), var3);
+      return this.remove(var1, this.storedPlayer(var2).orElse(null), var3);
    }
 
    public boolean playerRemove(Player var1, String var2) {
-      return this.playerRemove(var1.getWorld().getName(), var1.getName(), var2);
+      return this.playerRemove(var1.getWorld().getName(), var1, var2);
    }
 
    public boolean groupHas(String world, String groupName, String permission) {
@@ -147,7 +114,7 @@ public class VaultPermissionHook extends Permission {
                   defined.addAll(group.get().getInheritedPermissions());
                   return defined
                      .servers(true, VaultPermissionHook.this.plugin.getThisServer().map(NServer::getName).orElse(null))
-                     .worlds(true, world);
+                     .worlds(true, normalizeWorld(world));
                }
             }};
          }
@@ -175,98 +142,102 @@ public class VaultPermissionHook extends Permission {
       return this.groupRemove(var1 == null ? null : var1.getName(), var2, var3);
    }
 
-   public boolean playerInGroup(String var1, String var2, String var3) {
-      Optional var4 = this.user(var2);
-      Optional var5 = this.group(var1, var3);
-      return var4.isPresent() && var5.isPresent() ? ((User)var4.get()).getActiveGroups().contains(var5.get()) : false;
+   private Optional<User> storedPlayer(OfflinePlayer player) {
+      return player == null ? Optional.empty() : this.plugin.getUsers().uuid(player.getUniqueId());
    }
 
-   public boolean playerInGroup(World var1, String var2, String var3) {
-      return this.playerInGroup(var1 == null ? null : var1.getName(), var2, var3);
+   private static String normalizeWorld(String world) {
+      return world == null || world.isEmpty() ? null : world;
    }
 
-   public boolean playerInGroup(String var1, OfflinePlayer var2, String var3) {
-      return this.playerInGroup(var1, var2.getName(), var3);
+   private boolean inGroup(String world, Optional<User> user, String name) {
+      return user.isPresent() && this.group(world, name).filter(user.get().getActiveGroups()::contains).isPresent();
    }
 
-   public boolean playerInGroup(Player var1, String var2) {
-      return this.playerInGroup(var1.getWorld().getName(), var1.getName(), var2);
+   public boolean playerInGroup(String world, String player, String group) {
+      return this.inGroup(world, this.user(player), group);
    }
 
-   public boolean playerAddGroup(String var1, String var2, String var3) {
-      Optional var4 = this.user(var2);
-      Optional var5 = this.group(var1, var3);
-      if (var4.isPresent() && var5.isPresent()) {
-         ((User)var4.get()).addGroup((Group)var5.get());
-         return true;
+   public boolean playerInGroup(World world, String player, String group) {
+      return this.playerInGroup(world == null ? null : world.getName(), player, group);
+   }
+
+   public boolean playerInGroup(String world, OfflinePlayer player, String group) {
+      return this.inGroup(world, this.storedPlayer(player), group);
+   }
+
+   public boolean playerInGroup(Player player, String group) {
+      return this.playerInGroup(player.getWorld().getName(), player, group);
+   }
+
+   private boolean changeGroup(String world, Optional<User> user, String groupName, boolean add) {
+      Optional<Group> group = this.group(world, groupName);
+      if (user.isEmpty() || group.isEmpty()) return false;
+      if (add) {
+         // An idempotent Vault add must not upgrade a timed membership to permanent.
+         if (!user.get().getActiveGroups().contains(group.get())) user.get().addGroup(group.get());
       } else {
-         return false;
+         if (!user.get().getActiveGroups().contains(group.get())) return false;
+         user.get().removeGroup(group.get());
       }
+      return true;
    }
 
-   public boolean playerAddGroup(String var1, OfflinePlayer var2, String var3) {
-      return this.playerAddGroup(var1, var2.getName(), var3);
+   public boolean playerAddGroup(String world, String player, String group) {
+      return this.changeGroup(world, this.user(player), group, true);
    }
 
-   public boolean playerAddGroup(Player var1, String var2) {
-      return this.playerAddGroup(var1.getWorld().getName(), var1.getName(), var2);
+   public boolean playerAddGroup(String world, OfflinePlayer player, String group) {
+      return this.changeGroup(world, this.storedPlayer(player), group, true);
    }
 
-   public boolean playerRemoveGroup(String var1, String var2, String var3) {
-      Optional var4 = this.user(var2);
-      Optional var5 = this.group(var1, var3);
-      if (var4.isPresent() && var5.isPresent()) {
-         if (!((User)var4.get()).getActiveGroups().contains(var5.get())) {
-            return false;
-         }
-
-         ((User)var4.get()).removeGroup((Group)var5.get());
-         return true;
-      } else {
-         return false;
-      }
+   public boolean playerAddGroup(Player player, String group) {
+      return this.playerAddGroup(player.getWorld().getName(), player, group);
    }
 
-   public boolean playerRemoveGroup(String var1, OfflinePlayer var2, String var3) {
-      return this.playerRemoveGroup(var1, var2.getName(), var3);
+   public boolean playerRemoveGroup(String world, String player, String group) {
+      return this.changeGroup(world, this.user(player), group, false);
    }
 
-   public boolean playerRemoveGroup(Player var1, String var2) {
-      return this.playerRemoveGroup(var1.getWorld().getName(), var1.getName(), var2);
+   public boolean playerRemoveGroup(String world, OfflinePlayer player, String group) {
+      return this.changeGroup(world, this.storedPlayer(player), group, false);
    }
 
-   public String[] getPlayerGroups(String var1, String var2) {
-      Optional<User> var3 = this.user(var2);
-      return var3.<String[]>map(
-            var2x -> var2x.getActiveGroups()
-               .servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null))
-               .worlds(true, var1 != null && !var1.isEmpty() ? var1 : "world")
-               .stream()
-               .map(Group::getName)
-               .toArray(String[]::new)
-         )
+   public boolean playerRemoveGroup(Player player, String group) {
+      return this.playerRemoveGroup(player.getWorld().getName(), player, group);
+   }
+
+   private String[] groupsFor(String world, Optional<User> user) {
+      return user.map(value -> value.getActiveGroups()
+            .servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null))
+            .worlds(true, normalizeWorld(world)).stream().map(Group::getName).toArray(String[]::new))
          .orElseGet(() -> new String[0]);
    }
 
-   public String[] getPlayerGroups(String var1, OfflinePlayer var2) {
-      return this.getPlayerGroups(var1, var2.getName());
+   public String[] getPlayerGroups(String world, String name) {
+      return this.groupsFor(world, this.user(name));
    }
 
-   public String[] getPlayerGroups(Player var1) {
-      return this.getPlayerGroups(var1.getWorld().getName(), var1.getName());
+   public String[] getPlayerGroups(String world, OfflinePlayer player) {
+      return this.groupsFor(world, this.storedPlayer(player));
    }
 
-   public String getPrimaryGroup(String var1, String var2) {
-      String[] var3 = this.getPlayerGroups(var1, var2);
-      return var3.length == 0 ? null : var3[0];
+   public String[] getPlayerGroups(Player player) {
+      return this.getPlayerGroups(player.getWorld().getName(), player);
    }
 
-   public String getPrimaryGroup(String var1, OfflinePlayer var2) {
-      return this.getPrimaryGroup(var1, var2.getName());
+   public String getPrimaryGroup(String world, String name) {
+      String[] groups = this.getPlayerGroups(world, name);
+      return groups.length == 0 ? null : groups[0];
    }
 
-   public String getPrimaryGroup(Player var1) {
-      return this.getPrimaryGroup(var1.getWorld().getName(), var1.getName());
+   public String getPrimaryGroup(String world, OfflinePlayer player) {
+      String[] groups = this.getPlayerGroups(world, player);
+      return groups.length == 0 ? null : groups[0];
+   }
+
+   public String getPrimaryGroup(Player player) {
+      return this.getPrimaryGroup(player.getWorld().getName(), player);
    }
 
    public String[] getGroups() {
@@ -295,31 +266,34 @@ public class VaultPermissionHook extends Permission {
    }
 
    public Optional<Group> group(String var1, String var2) {
-      return this.plugin.getGroups().servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null)).worlds(true, var1).name(var2);
+      return this.plugin.getGroups().servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null)).worlds(true, normalizeWorld(var1)).name(var2);
    }
 
-   public boolean add(String var1, PermissionHolder var2, String var3) {
-      if (var2 == null) {
-         return false;
-      }
-
-      var2.newPermission(var3)
-         .setWorld(var1 != null && !var1.isEmpty() ? var1 : "world")
-         .setServer(this.plugin.getThisServer().map(NServer::getName).orElse(null))
-         .create();
-      return true;
+   private PermissionList exactScope(String world, PermissionHolder holder, String node) {
+      String server = this.plugin.getThisServer().map(NServer::getName).orElse(null);
+      PermissionList result = holder.getPermissions().name(node.startsWith("-") ? node.substring(1) : node);
+      result.removeIf(permission -> !Objects.equals(server, permission.getServer().orElse(null))
+         || !Objects.equals(normalizeWorld(world), permission.getWorld().orElse(null))
+         || permission.isPositive() == node.startsWith("-"));
+      return result;
    }
 
-   public boolean remove(String var1, PermissionHolder var2, String var3) {
-      if (var2 == null) {
-         return false;
-      }
+   public boolean add(String world, PermissionHolder holder, String node) {
+      if (holder == null || node == null || node.isBlank() || node.equals("-")) return false;
+      return this.plugin.writeModelResult(() -> {
+         if (this.exactScope(world, holder, node).stream().anyMatch(p -> !p.isExpired())) return true;
+         holder.newPermission(node).setWorld(normalizeWorld(world))
+            .setServer(this.plugin.getThisServer().map(NServer::getName).orElse(null)).create();
+         return true;
+      });
+   }
 
-      var2.getPermissions()
-         .name(var3)
-         .servers(true, this.plugin.getThisServer().map(NServer::getName).orElse(null))
-         .worlds(true, var1 != null && !var1.isEmpty() ? var1 : "world")
-         .forEach(me.TechsCode.UltraPermissions.storage.objects.Permission::remove);
-      return true;
+   public boolean remove(String world, PermissionHolder holder, String node) {
+      if (holder == null || node == null || node.isBlank()) return false;
+      return this.plugin.writeModelResult(() -> {
+         PermissionList matches = this.exactScope(world, holder, node);
+         matches.forEach(me.TechsCode.UltraPermissions.storage.objects.Permission::remove);
+         return !matches.isEmpty() && matches.stream().noneMatch(p -> p.isLinkedToStorage());
+      });
    }
 }
